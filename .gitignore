@@ -1,0 +1,12 @@
+# Unpublished personal material — keep local only
+notes/*.local.md
+notes/*/
+*.local.md
+dumps/
+dumps/*
+!dumps/.gitkeep
+*.rom
+!donors/**
+.env
+ssh/
+*.pem
