@@ -42,6 +42,31 @@ Rules:
   with the pristine dump makes recovery a 20-second swap. Clipping repeatedly
   on a dense 1L board eventually lifts pads.
 
+## 3b. In-OS SPI access is locked (read this before trying flashrom over SSH)
+
+Lenovo's BIOS enables AGESA `AmdSpiRomProtect`, which clears two clear-once
+bits in the FCH SPI controller on every boot. Verified on a Promontory rev
+0x61 M715q:
+
+```
+SPI_Cntrl0 = 0x4f0c2105 → SpiAccessMacRomEn=0, SpiHostAccessRomEn=0
+ERROR: State of SpiAccessMacRomEn or SpiHostAccessRomEn prohibits full access
+```
+
+- This is a hardware lock re-armed by signed PSP/ABL code at every reset;
+  no flashrom version works around it. Lenovo's own flash tool works only
+  because it goes through signed SMM/capsule paths.
+- Consequence: the first dump of any unit **must** come from the SOIC clip,
+  and all early flashing is external (clip/socketed chip).
+- Escape hatch: removing the protection modules from our own images restores
+  in-OS flashrom access for all later iterations. The first modded build
+  should therefore strip:
+  - `C178E415-6E49-469A-B73D-F6C5EB4101EB` — DXE driver `AmdSpiRomProtectDxe`
+  - `F2A29BBB-12D0-402B-90EC-4064A0C3DE5A` — SMM module `AmdSpiRomProtect`
+  - `9D5FD24C-53DF-44AC-A336-B4879CDB29D9` — PEI module `AmdSpiRomProtectPei`
+  (Prior art: Win-Raid forum, confirmed working on ASRock DeskMini X300 by
+  removing the DXE driver.)
+
 ## 4. Headless boot verification (no iGPU CPUs like the 3600)
 
 The M715q has no PCIe slot, so POST cards are not an option. Use:
@@ -57,8 +82,12 @@ The M715q has no PCIe slot, so POST cards are not an option. Use:
 
 ## 5. Flashing workflow
 
-- Happy path: boot the stock OS (or known-good mod), flash over SSH with
-  `flashrom -w build.rom`, reboot.
+- **First-ever flash of a unit: external only.** The stock BIOS locks SPI
+  access from the OS (see §3b), so the initial dump and the first modded
+  image both go through the SOIC clip / socketed chip.
+- **After the first modded image** (which strips the `AmdSpiRomProtect`
+  modules, see §3b): boot the stock OS (or known-good mod) and flash over
+  SSH with `flashrom -w build.rom`, reboot. This is the fast iteration loop.
 - Lenovo capsule signing only protects Lenovo's own update tool; raw images
   flash fine via flashrom/FPT/AfuEfix.
 - Every flash test happens with the pristine dump one clip/socket-swap away.

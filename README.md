@@ -65,20 +65,55 @@ graphics load.
   always recoverable.
 - Lenovo's capsule signing only gates Lenovo's own update tool — it does not
   protect SPI writes; raw images are flashed via flashrom/FPT/AfuEfix instead.
+- **IMPORTANT — in-OS SPI access is locked.** Lenovo's BIOS runs AGESA's
+  `AmdSpiRomProtect`, which clears two clear-once bits in the FCH SPI
+  controller (`SPI_Cntrl0 = 0x4f0c2105` → `SpiAccessMacRomEn=0`,
+  `SpiHostAccessRomEn=0`) on every boot. Confirmed on Promontory rev 0x61:
+  flashrom cannot read or write the chip from the running OS, and no
+  flashrom version fixes it (it is a hardware lock re-armed by signed
+  PSP/ABL code at every reset). Consequences:
+  1. The **first** dump of any unit must come from the SOIC clip.
+  2. All flashing is external (clip/socket) **until** the first modded image
+     removes the protection modules — after that, flashrom-in-OS works again
+     (see `docs/firmware-porting.md`).
+
+## Units and generations (naming disambiguation)
+
+"M715q Gen 1 vs Gen 2" refers **only to which CPU Lenovo bundled** — the
+hardware and BIOS family are identical:
+
+| | Gen 1 | Gen 2 |
+|---|---|---|
+| Bundled CPU | Bristol Ridge A-series PRO (A6/A8/A10/A12-9xxx) | Raven Ridge Ryzen PRO 2200GE/2400GE |
+| Board | Lenovo `3130`, FRU 00XK302 (aliases 01LM608 / 00XG189, "Bristol Knoll") | same |
+| Machine types | 10M2/10M3/10M4/10M5 | 10RA…10RD, 10VH and later batches |
+| BIOS line | same, later updates added Ryzen support | same |
+
+Both take the same ported firmware. There is **no** Zen 2 M715q — the
+M75q Gen 2 (Zen 2/4750G-class) is a different machine; don't confuse the two
+in marketplace listings. A Gen 1 unit without a supported CPU cannot boot or
+self-update: its factory BIOS predates Ryzen support, so a first flash with
+a Ryzen-capable BIOS must be done via clip, or use a cheap **Athlon 200GE**
+(supported by both BIOS generations) as a bring-up/rescue CPU.
 
 ## Plan
 
 1. **Phase 0 — test mule.** Buy/prepare a barebone M715q, boot it stock with
-   any CPU, update to the latest Lenovo BIOS, dump its SPI chip twice and
-   verify hashes. That dump (not another unit's) is the base for all mods.
-2. **Phase 1 — firmware archaeology.** Open the stock dump and the ASRock
+   any CPU (Athlon 200GE is the universal rescue/bring-up CPU for both BIOS
+   generations), update to the latest Lenovo BIOS, dump its SPI chip **via
+   the SOIC clip** twice (in-OS reading is locked — see below) and verify
+   hashes. That dump (not another unit's) is the base for all mods.
+2. **First modded build must strip `AmdSpiRomProtect`** (three modules,
+   GUIDs in `docs/hardware-bringup.md`) — this unlocks flashrom-in-OS and
+   makes every later iteration an SSH fast-loop instead of a clip session.
+3. **Phase 1 — firmware archaeology.** Open the stock dump and the ASRock
    donor in UEFITool NE + PSPTool; inventory FVs, PSP directories, AGESA
    modules, microcode, and Lenovo-specific DXEs (SIO/fan/Setup).
-3. **Phase 2 — Matisse (3600) port.** Graft ComboAM4v1 AGESA + Matisse
+4. **Phase 2 — Matisse (3600) port.** Graft ComboAM4v1 AGESA + Matisse
    microcode/PSP blobs from a retail B350 donor. The 3600 has no iGPU, so the
    mod must boot headless — Matisse on B350 always did; verification is via
    NIC link / USB / beep codes / auto-SSH.
-4. **Phase 3 — Cezanne (5600G) port.** Graft the full ComboAM4v2 AGESA set +
+5. **Phase 3 — Cezanne (5600G) port.** Graft the full ComboAM4v2 AGESA set +
    PSP directory + SMU + Cezanne microcode from the ASRock AB350M-HDV 10.50
    donor, plus its GOP/VBIOS for the iGPU. Expected pain: Lenovo DXE module
    dependencies against old AGESA interfaces.

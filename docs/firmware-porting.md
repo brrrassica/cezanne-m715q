@@ -74,6 +74,23 @@ Known failure signatures and what they mean:
 Alternative direction (usually worse, keep as fallback): start from the
 ASRock image and inject Lenovo's board-specific modules into it.
 
+## SPI access lock (applies to every flash step below)
+
+The stock Lenovo BIOS locks in-OS SPI access via AGESA `AmdSpiRomProtect`
+(verified: `SPI_Cntrl0 = 0x4f0c2105`, both RomEn bits cleared each boot).
+Practical consequences:
+
+- The **first dump and first modded flash of any unit are external** (clip /
+  socketed chip). flashrom cannot read or write from the running OS until
+  the protection modules are gone.
+- **The first modded build must strip the three `AmdSpiRomProtect` modules**
+  (GUIDs in `docs/hardware-bringup.md`). Once a protected-stripped image is
+  installed, `flashrom -w build.rom` over SSH becomes the primary fast
+  iteration loop; the clip demotes to recovery-only.
+- Lenovo's own flash tool still works on stock BIOS because it uses signed
+  SMM/capsule paths — but it can only install Lenovo-signed images, not
+  modded ones.
+
 ## Flash capacity
 
 16 MB is enough. The ASRock donor with full ComboAM4v2 support is a 16 MB
