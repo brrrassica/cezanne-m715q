@@ -8,6 +8,9 @@ dumps/*
 *.rom
 !donors/**
 donors/dumps/**/*.rom
+*.dump/
+*.report.txt
+*.guids.csv
 .env
 ssh/
 *.pem

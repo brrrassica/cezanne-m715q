@@ -12,8 +12,33 @@ Cezanne (5600G) using donor firmware. All offsets refer to
 | `AmdSpiRomProtectDxe` | `C178E415-6E49-469A-B73D-F6C5EB4101EB`, main DXE FV | named in report/guids.csv | unlocks SPI writes from OS (SPI_Cntrl0) | low; ASRock X300 precedent |
 | `AmdSpiRomProtectPei` | `9D5FD24C-53DF-44AC-A336-B4879CDB29D9` @0xE23018 | raw GUID in PEI FV | same, earlier phase | low |
 | `AmdSpiRomProtect` (SMM) | `F2A29BBB-…` | **not present** in this image | n/a | none |
-| Secure-flash chain | `SecFlashUpdDXE`, `EcSecureFlashPei/Smm`, `SecSMIFlash`, `SmiFlash(Dxe)`, `ReFlash(Smm)`, `FlashDriver(Smm)`, `CapsuleRuntimeDxe`, `CapsuleSmi`, `CapsulePei`, `CapsuleX64`, `AmiCapsuleUpdateOnEsp` | module inventory | would reject unsigned capsule updates | medium: not needed while flashing externally; disable checks, do not remove SPI driver |
+| Secure-flash chain | `SecFlashUpdDXE`, `EcSecureFlashPei/Smm`, `SecSMIFlash`, `SmiFlash(Dxe)`, `ReFlash(Smm)`, `FlashDriver(Smm)`, `CapsuleRuntimeDxe`, `CapsuleSmi`, `CapsulePei`, `CapsuleX64`, `AmiCapsuleUpdateOnEsp` | module inventory; see §1b | would reject unsigned capsule updates | medium: not needed while flashing externally; disable checks, do not remove SPI driver |
 | Lenovo modules | `LenovoEDU`, `LenovoSpecialSwSmi`, `LenovoAssetIDBloc6/7` | module inventory + `LEM*` NVARs | vendor hooks, possibly update/EDU gating | low–medium |
+
+### 1b. Where the signature verification actually is
+
+- `SecFlashUpdDXE` (GUID `AD3D267D-50E1-4B94-95D3-1025EF5B8391`) contains
+  **no crypto code**: no SHA-256/SHA-1/SM3 constants, no PKCS#1 digest
+  info, no RSA exponent fingerprint. Strings are only `AmiFlashUpd` and
+  `CapsuleUpdateData`. It stages the capsule and delegates.
+- Its FFS dependency section is a single PUSH expression on
+  `13A3F0F6-264A-3EF0-F2E0-DEC512342F34` (UEFI dependency parser output),
+  a protocol present in most DXE modules (AMI common infrastructure, not
+  a crypto protocol).
+- `SecurityStubDxe` is the UEFI image-authentication consumer: it
+  references `EFI_SECURITY_ARCH_PROTOCOL` (`A46423E3-4617-49F1-B9FF-D1BFA9115839`)
+  and `EFI_SECURITY2_ARCH_PROTOCOL` (`94AB2F58-1438-4EF1-9152-18941A3A0E68`).
+- Crypto fingerprints were found in `CryptoSMM` (SHA-256 K constants and
+  RSA exponent 0x10001) and `ReFlash` (RSA exponent 0x10001). So the
+  cryptographic verification involved in the secure-flash path lives in
+  the SMM chain, not in `SecFlashUpdDXE`.
+- Lenovo's own signing of BIOS update packages is also enforced
+  Windows-side: the official package ships `wflash2.exe` and Lenovo's
+  `LeCrud64.sys` update driver.
+- Practical consequence: external clip programming bypasses all of this.
+  For in-OS updates after the first modded image, the excision set is
+  `SmiFlash` / `SecSMIFlash` / `ReFlash(Smm)` / `CapsuleSmi` / the
+  `CryptoSMM` verification call sites, not `AmdSpiRomProtect` alone.
 
 ## 2. Insertion targets for the new AGESA packages
 
@@ -33,8 +58,11 @@ risky:
    RV-specific set (`AmdCcxZenRvPei`, `AmdNbioBaseRVPei`, `AmdNbioPcieRVPei`,
    `AmdNbioGfxRVPei`, `AmdFabricRvPei`, `AmdSocAm4RvPei`, `CbsBasePeiRV`,
    `AmdCpmOemRvInitPeim`, `SbSocRavenPei`, `AmdMemSmbiosV2RvPei`, …) with
-   the donor's ZP/CZ equivalents. Keep Lenovo's FCH/SIO/fan modules
-   (`FchTaishan*`, `IT8738PeiInit`, `OemUsbPortMapPei`, `OemPei`).
+   the donor's equivalents (donor carries RV, ZP, RN, SSP, CZN, MTS
+   variants). Keep Lenovo's FCH/SIO/fan modules (`FchTaishan*`,
+   `IT8738PeiInit`, `OemUsbPortMapPei`, `OemPei`). Note: in this image
+   `CZ` = Carrizo and `ZP` = Zeppelin; the donor's `Czn` = Cezanne and
+   `Mts` = Matisse.
 4. **AGESA DXE modules** in the main DXE FV: `AmdCcxZenRvDxe`,
    `AmdNbioBaseRVDxe`, `AmdNbioGfxRVDxe`, `AmdFabricRvDxe`,
    `AmdMemS3CzDxe`, `AmdMemSmbiosV2RvDxe`, `GnbRavenRouting`, … → donor
@@ -52,6 +80,45 @@ risky:
    ABL/SMU are structurally different (different PSP ID, different
    directory layout).
 8. **PSP trusted OS / boot time trustlets**: only if Layer B boots.
+
+### 2b. Module correspondence (Lenovo M1XKT41A ↔ ASRock AB350M-HDV 10.50)
+
+Regenerate with `tools/module-compare.py <lenovo-dump> <donor-dump>`.
+93 AGESA modules match by name **and GUID** (same module slot → replaceable
+in place). Representative rows (sizes in hex bytes):
+
+| Module | GUID (both) | Lenovo | Donor | Action |
+| --- | --- | --- | --- | --- |
+| `AmdCcxZenRvPei` | `D3A6CF7C-…` | 3C4E | 3526 | replace RV→ZP/CZN content |
+| `AmdNbioGfxRVPei` | `D0FF5E04-…` | 609E | 457E | headless-critical |
+| `AmdNbioBaseRVPei` | `F95754C4-…` | 71DE | 5AC2 | replace |
+| `AmdNbioPcieRVPei` | `2B9E5A05-…` | B7BE | B656 | replace |
+| `AmdFabricRvPei` | `09DF88E2-…` | 68C2 | 4156 | replace |
+| `CbsBasePeiRV` | `045E78D8-…` | 215A | 2D22 | replace |
+| `CbsSetupDxeRV` | `3E7788CA-…` | 1A27E | 1E7F2 | replace |
+| `AmdCpmDisplayFeaturePeim` | `DE3E049C-…` | 4BA | 57A | headless-critical |
+
+Donor-only modules (must be **inserted**; Lenovo has nothing equivalent):
+
+| Module | GUID | Size | Role |
+| --- | --- | --- | --- |
+| `AmdSocAm4CznPei` / `Dxe` | `F0F1C259-…` / `947B9E77-…` | 830A / 2626 | Cezanne SoC init |
+| `AmdSocAm4MtsPei` / `Dxe` | `D952A0C4-…` / `CB9B43DD-…` | 92DA / 25E6 | Matisse SoC init |
+| `AmdCcxZen3CznPei` / `Dxe` | `52978AFB-…` / `56AA1233-…` | 496A / D91E | Cezanne CCX |
+| `AmdCcxZen3Pei` / `Dxe` / `Smm` | `E947CBDB-…` / `B342BEBB-…` / `61631080-…` | 4962 / DB56 / 26CE | Zen3 CCX |
+| `AmdGfxInitPei` / `AmdGopDriver` | `E847BD26-…` / `F922DD8D-…` | 215E / 5EF5 | graphics init/GOP (headless relevance) |
+| `AmdNbioBaseSspPei` | `A67A75D2-…` | 754E | Zen2/3 NBIO |
+| `AmdPspDxeV2Zp` | `ED8FD9DC-…` | 9276 | PSP DXE |
+
+Lenovo-only modules (candidates to **remove** to free space, except where
+they are board glue):
+
+| Module | GUID | Size | Note |
+| --- | --- | --- | --- |
+| `AmdSpiRomProtectDxe` / `Pei` | `C178E415-…` / `9D5FD24C-…` | 1262 / 3A6 | remove (SPI unlock) |
+| `AmdMemCzPei`, `AmdMemS3CzDxe`, `AmdNbioBaseCZ*` | various | | Carrizo (CZ) leftovers |
+| `AmdPspDxeV1`, `AmdPspPeiV1`, `AmdPspSmmV1`, `AmdPspP2CmboxV1` | various | | Zen1 PSP drivers |
+| `AmdCcxXv*`, `AmdUnbXv*`, `AmdSsdtPpcvOverride`, `AmdiGpuVgaControlDxe` | various | | Zen1-specific/display |
 
 ## 3. Headless (no iGPU) plan
 
