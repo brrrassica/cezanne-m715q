@@ -7,6 +7,7 @@ dumps/*
 !dumps/.gitkeep
 *.rom
 !donors/**
+donors/dumps/**/*.rom
 .env
 ssh/
 *.pem
