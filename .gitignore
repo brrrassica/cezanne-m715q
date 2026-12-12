@@ -14,3 +14,4 @@ donors/dumps/**/*.rom
 .env
 ssh/
 *.pem
+build/
