@@ -6,15 +6,14 @@ programmer `ch341a_spi` (2 MHz fixed).
 
 | file | sha256 | role |
 | --- | --- | --- |
-| `m1xkt41a-stock-verify.rom` | `78323885…343ad40df` | read #2 of 4 |
-| `m1xkt41a-stock-reread.rom` | `78323885…343ad40df` | read #3 of 4 |
-| `m1xkt41a-stock-reread2.rom` | `78323885…343ad40df` | read #4 of 4 |
+| `m1xkt41a-stock.rom` | `78323885…343ad40df` | stock dump — consensus of 3 independent reads (byte-identical) |
 | `IMAGEM1X.rom` | `633ab495…d52122ae2` | official Lenovo M1XKT41A image from `m1xjt41usa.zip` and `m1xjy41usa.exe` (both packages byte-identical) — **use this as the modding base** |
 | `SHA256SUMS` | — | includes Lenovo package hashes |
 
-Three of four reads are **byte-identical** (`78323885…`). Read #1
-(`bb82a3f3…`) differed only in the top ~1.4 MB and was deleted after
-re-read #4 confirmed the majority result.
+Three of four reads were **byte-identical** (`78323885…`) and are
+collapsed into `m1xkt41a-stock.rom`. Read #1 (`bb82a3f3…`) differed only
+in the top ~1.4 MB and was deleted after re-read #4 confirmed the
+majority result.
 
 ## Verdict
 
