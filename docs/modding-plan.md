@@ -95,6 +95,11 @@ evidence collection.
 - **CpuPei** (PEI FV): topology code with family 15h/17h branches; its only
   `hlt` (TE offset 0x1A84) parks APs based on the APIC BSP bit
   (`MSR 0x1B` bit 8), not a CPU blacklist.
+- **Peripheral gating**: no blacklist found either. Setup exposes only
+  normal controls (*Pcie Port Control*, *PCIe Speed Power Policy*,
+  *NB PCIe Slot Video*, GEN1/GEN2, *Onboard PCIE LAN PXE ROM*); port
+  configuration comes from APCB and the RV PCIe modules
+  (`AmdNbioPcieRVPei`) plus Lenovo's `OemUsbPortMapPei`.
 - **Conclusion**: there is no Lenovo CPU blacklist to excise. The gate is
   capability: AGESA package version + microcode + PSP ABL/SMU. Porting =
   inserting the donor's AGESA/microcode (Layer A) rather than removing
