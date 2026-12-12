@@ -86,7 +86,9 @@ $BL2 @ `0x478000`: BIOS pubkey, APCB @0x479000/0x47D000, APCB_COPY
 | 0x5F8C00 | (same family, unreferenced copy) | |
 | 0x5F9900 | (same family, unreferenced copy) | |
 
-All are Zen1/Zen+ era; none is a Matisse or Cezanne patch.
+All are Zen1/Zen+ era (patch levels `0x08xxxxxx` = family 17h, dates
+2016–2018); none is a Matisse or Cezanne patch. The donor image carries
+21 patches including family 19h (`0x0Axxxxxx`) series.
 
 ## Key modules
 

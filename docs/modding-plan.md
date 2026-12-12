@@ -74,7 +74,47 @@ video to PEG/Auto, and enable a fallback console (serial or the
 The M715q has an optional serial header; wire it on the mule for
 evidence collection.
 
-## 4. Risks
+## 4. CPU support gating (located evidence)
+
+- **Microcode table** ($BL2 entries 8–11 @0x489000/0x489D00/0x48AA00/0x48B700
+  plus unreferenced copies @0x5F8C00/0x5F9900): 6 AMD patches, all patch
+  levels `0x08xxxxxx` (family 17h, Zen1/Zen+) with dates 2016–2018. None
+  for Matisse (17h/71h) or Cezanne (19h/50h).
+- **Donor cross-check** (`AB35HDV10.50`, 21 patch blobs): includes
+  `0x0Axxxxxx` series (`0x0a500014`, `0x0a201213`, … = family 19h) and
+  newer `0x08xxxxxx` series, consistent with a Cezanne-capable package.
+- **AGESA identity**: `AmdVersionPei` contains only
+  `RavenPI-FP5-AM4 1.1.0.2`. PEI FV has RV/ZP/CZ/SM/BR variants, none for
+  MTS/CZN.
+- **Setup**: the CPU page is the Raven build (`Module Version: RavenCpu
+  %s`, UTF-16 at offset 0x1C388 in the Setup PE32). CPU-related items are
+  informational (*CPU Type*, *CPU Core Count*, *CPU Brand String*, *CPU
+  Speed*) plus *Core Performance Boost*; **no supported-CPU list or
+  downcore/blacklist control** exists. `SetupCpuFeatures` NVAR is a
+  7-byte feature bitfield (`00 00 00 01 01 00 01`), not a CPU list.
+- **CpuPei** (PEI FV): topology code with family 15h/17h branches; its only
+  `hlt` (TE offset 0x1A84) parks APs based on the APIC BSP bit
+  (`MSR 0x1B` bit 8), not a CPU blacklist.
+- **Conclusion**: there is no Lenovo CPU blacklist to excise. The gate is
+  capability: AGESA package version + microcode + PSP ABL/SMU. Porting =
+  inserting the donor's AGESA/microcode (Layer A) rather than removing
+  checks.
+
+## 5. Headless-POST halt points (status)
+
+Verified by inspection:
+- `AmdNbioGfxRVPei` (@0xDA4C08) runs `GfxIntegratedEnumerateAllConnectors`
+  with **no CPUID gate** in its disassembly (no `cpuid` instruction; only
+  display-path enumeration strings).
+- BDS calls `ConnectVgaConOut` / `AmiGopPolicyProtocolInsatll` /
+  `FastbootConsoleCheck`, i.e. console setup depends on a GOP.
+
+Unproven hypothesis: a hang when the Raven GFX path finds no display
+engine on a Matisse CPU. It can only be confirmed on the mule (serial
+header / beep codes). Mitigation is unchanged: donor ZP graphics modules,
+PEG/Auto primary video, serial fallback console.
+
+## 6. Risks
 
 - **PSP secure boot**: PSP directories 1–4 are verified (AMD/OEM keys,
   `verified(1BB9/2793)`). The Lenovo OEM PSP key differs from the donor's
@@ -89,7 +129,7 @@ evidence collection.
   AGESA modules may require removing modules (e.g., unused SoC variants
   CZ/SM/BR).
 
-## 5. Verification sequence (mule only)
+## 7. Verification sequence (mule only)
 
 1. Dump mule stock, verify against official capsule (`tools/rom-check.py`).
 2. Layer A image → external clip flash → POST with Athlon 200GE rescue

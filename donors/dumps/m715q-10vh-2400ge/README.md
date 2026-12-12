@@ -17,17 +17,15 @@ majority result.
 
 ## Verdict
 
-- **Reliable region: `0x000000`–`0xe92aeb`.** All four reads are identical
-  there, and the official Lenovo 41A image matches with all static content
-  byte-identical, including the entire 7.3 MB main DXE FV
-  (`0x607000`–`0xd00000`) and the nested FV at `0x617f88`.
-- **Unreliable region: `0xe92aeb`–`0x1000000` (~1.4 MB at the top).** Read
-  #1 returned mostly `0x00` with floating-line noise (`0xfe/0xf8/0xfc…`);
-  reads #2–#4 and targeted layout reads return `0xFF`/`0x00`
-  inconsistently (a control layout read of a known-good region matched
-  the dump exactly, so the method is sound; the failure is at high
-  addresses). This region is per-machine PSP non-volatile data and is
-  never transplanted — the target machine's PSP rebuilds it.
+- **Consensus dump is faithful across the full image.** Reads #2–#4 are
+  byte-identical, and the official Lenovo 41A image matches with all
+  static content byte-identical, including the entire 7.3 MB main DXE FV
+  (`0x607000`–`0xd00000`) and the nested FV at `0x617f88`. In the top
+  region (`0xe92aeb`–`0x1000000`) the consensus dump equals the capsule
+  exactly (5467 non-FF bytes in both) — the earlier "unreadable top"
+  claim was based on read #1, which was the bad read and was deleted.
+  Targeted layout reads that returned zeros were a flashrom layout-read
+  artifact, contradicted by the capsule match.
 
 ## Dump vs Lenovo capsule (below 0xe92aeb)
 
