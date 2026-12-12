@@ -1,57 +1,53 @@
 # Stock BIOS dump — M715q (Type 10VH, MT 10VHS08Q00), Ryzen 5 PRO 2400GE
 
 Read 2026-12-12 via CH341A + SOIC clip from the soldered U42/XU3 chip
-(MX25U12873F, 16 MiB, 1.8 V), machine fully unplugged. flashrom v1.8.0,
-programmer `ch341a_spi`.
+(MX25U12873F, 16 MiB, 1.8 V), machine unplugged. flashrom v1.8.0,
+programmer `ch341a_spi` (2 MHz fixed).
 
 | file | sha256 | role |
 | --- | --- | --- |
-| `m1xkt41a-stock.rom` | `bb82a3f3…933fd9b` | **canonical dump — use this one** |
-| `m1xkt41a-stock-verify.rom` | `78323885…343ad40df` | 2nd read; corroborates everything below 0xe92aeb; its top ~1.4 MB is a read artifact (see below) — **do not flash from it** |
-| `IMAGEM1X.rom` | `633ab495…d52122ae2` | official Lenovo M1XKT41A image, extracted from `m1xjt41usa.zip` (USB package) and `m1xjy41usa.exe` — both packages byte-identical |
-| `SHA256SUMS` | — | includes Lenovo package hashes (`m1xjt41usa.zip`, `m1xjy41usa.exe`) |
+| `m1xkt41a-stock.rom` | `bb82a3f3…933fd9b` | read #1. Trustworthy up to `0xe92aeb`; top region is junk (see below) |
+| `m1xkt41a-stock-verify.rom` | `78323885…343ad40df` | read #2. Identical to `m1xkt41a-stock-reread.rom` |
+| `m1xkt41a-stock-reread.rom` | `78323885…343ad40df` | read #3. Byte-identical to read #2 |
+| `IMAGEM1X.rom` | `633ab495…d52122ae2` | official Lenovo M1XKT41A image from `m1xjt41usa.zip` and `m1xjy41usa.exe` (both packages byte-identical) — **use this as the modding base** |
+| `SHA256SUMS` | — | includes Lenovo package hashes |
 
-## Verification story
+## Verdict
 
-- Two independent chip reads agree **byte-for-byte below 0xe92aeb**; all
-  disagreement is confined to the top ~1.4 MB.
-- Official Lenovo 41A capsule (downloaded over HTTPS from
-  `download.lenovo.com/pccbbs/thinkcentre_bios/`, zip CRC verified,
-  exe vs zip cross-checked) matches the canonical dump **89.99%, with all
-  static content identical**. No published webpage checksum exists anymore
-  for the 41A-era files (Lenovo's API only carries 63A/62A), so the
-  content-level match is the integrity proof.
+- **Reliable region: `0x000000`–`0xe92aeb`.** All three reads are identical
+  there, and the official Lenovo 41A image matches with all static content
+  byte-identical, including the entire 7.3 MB main DXE FV
+  (`0x607000`–`0xd00000`) and the nested FV at `0x617f88`.
+- **Unreliable region: `0xe92aeb`–`0x1000000` (~1.4 MB at the top).** Reads
+  return mutually contradictory contents: read #1 mostly `0x00` with
+  floating-line noise (`0xfe/0xf8/0xfc…`), reads #2/#3 all `0xFF`, targeted
+  layout reads all `0x00` (deterministic across runs). Control layout read
+  of a known-good region matched the dump exactly, so the method is sound;
+  the failure is at high addresses. This region is per-machine PSP
+  non-volatile data and is never transplanted — the target machine's PSP
+  rebuilds it. Not a problem for porting.
 
-### Dump vs Lenovo capsule — the 10 differing regions, all explained
+## Dump vs Lenovo capsule (below 0xe92aeb)
 
 | region | content | why it differs |
 | --- | --- | --- |
 | 0x20043 (2 B) | flag/counter | runtime-written |
-| 0x3708f–0x3b08c, 0x3d08c–0x5aedc, 0x5cedc–0x740ff, 0x76c80–0x77000 | `NVAR` records + authenticated-var store (FVs #0/#1, 2×128 KiB at 0x37000–0x77000) | AMI NVRAM variable area — machine-accumulated UEFI variables; factory image ships it empty |
-| 0x258000–0x26158c | `APOB` | AGESA PSP Output Block — rewritten by PSP at every boot (memory training) |
+| 0x3708f–0x3b08c, 0x3d08c–0x5aedc, 0x5cedc–0x740ff, 0x76c80–0x77000 | `NVAR` records + authenticated-var store (FVs #0/#1, 2×128 KiB) | AMI NVRAM variables accumulated on this machine; factory image ships empty |
+| 0x258000–0x26158c | `APOB` | AGESA PSP Output Block, rewritten every boot (memory training) |
 | 0x5e8008 (5.3 KB) | counter-like | boot counter area |
-| 0xe92aeb–0x1000000 (~1.45 MB) | dense high-entropy data where capsule is empty FF | PSP non-volatile data (fTPM-era encrypted NV) — per-machine, written at runtime, never shipped by Lenovo |
 
-Main DXE FV (0x607000–0xd00000, 7.3 MB) and the nested FV at 0x617f88 are
-**byte-identical to the official image — not a single differing byte**.
+No published webpage checksum exists for the 41A-era packages anymore
+(Lenovo's API only carries 63A/62A), so the content-level match against
+the official capsule is the integrity proof.
 
-### The verify-read artifact
+## Practical guidance
 
-`m1xkt41a-stock-verify.rom`'s top ~1.4 MB reads as pure FF (matching the
-factory capsule by coincidence): the clip contact died mid-read and the
-floating MISO line clocked in FFs, which flashrom cannot detect. The
-canonical dump's top region contains dense coherent high-entropy data —
-bus noise produces stuck patterns, never 1.45 MB of entropy, so the
-canonical read is the genuine one. Lesson recorded for the mule dump:
-confirm dual-read equality across the FULL image, and re-probe before
-trusting any read.
-
-## Notes for reuse
-
-- Base image for Matisse/Cezanne modding: `m1xkt41a-stock.rom`.
-- Per-machine regions (NVRAM vars, PSP NV, APOB) will be rebuilt by the
-  mule's own PSP after its first boot — no need to transplant them.
-- `AmdSpiRomProtectPei` GUID found raw at 0xe23018 (PEI FV is
-  uncompressed); the DXE/SMM siblings sit inside LZMA sections and only
-  surface after decompression — see `tools/rom-check.py` and
-  `tools/fvmap.py`.
+- For modding, start from `IMAGEM1X.rom` (the official image), not from
+  the dump.
+- Never flash the top ~1.4 MB region from any dump; it is per-machine and
+  unreadable here.
+- Mule dump: same clip limitation expected at the top; verify static
+  content against the official image the same way.
+- `AmdSpiRomProtectPei` GUID found raw at `0xe23018` (PEI FV is
+  uncompressed); DXE/SMM siblings sit inside LZMA sections and only surface
+  after decompression — see `tools/rom-check.py` and `tools/fvmap.py`.
