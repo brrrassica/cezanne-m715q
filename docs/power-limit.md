@@ -64,6 +64,23 @@ validated without the mule and serial access. Injecting an untested
 mailbox poke into a flash image is the kind of change that bricks a boot
 without giving any evidence it capped power.
 
+### What a driver would actually hook into
+
+There is a clean SMU services layer in the image (so a driver would not
+have to poke raw mailbox registers):
+
+- PEI installs `gAmdNbioSmuServicesPpiGuid` (`0xD62914`:
+  "gAmdNbioSmuServicesPpiGuid is installed"), with `InstallSmuV9Ppi`
+  (family 15h, @0xD82840) and `InstallSmuV10Ppi` (Zen, @0xD855AC).
+- DXE consumers `Locate SmuServices Protocol` (@0x140390, @0x146A88 in
+  the nested DXE volume) and route through `NbioSmuServiceRequestV9/V10`.
+
+That is the right interface, but the protocol structure layout and the
+`SetPptLimit` service ID are not documented in the image and would have
+to be recovered by disassembling the V9/V10 request handlers - then
+validated on hardware. That is the remaining unknown, and it is why the
+driver is not built yet.
+
 ## Decision needed
 
 Pick one:
