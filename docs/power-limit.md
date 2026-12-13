@@ -26,6 +26,12 @@ inside the LZMA volume):
 - The SMU/PMU firmware that actually enforces the limits lives in the
   signed PSP chain (Layer B). Changing it invalidates the signature, so
   it is not a modifiable layer.
+- The AGESA headers confirm the fields exist (`PLATFORM_POWER_LIMIT`:
+  `CfgPkgPwrLimitAC/DC`, `CfgSystemConfiguration`, `CfgPlatStapmConfig`
+  with `CfgStapmScalar/Boost/TimeConstant`) and are populated from
+  build-config/APCB items (`BLDCFG_PPT_LIMIT_AC`). A scan of the SMU PEI
+  module found no `0xFFFFFFFF` "auto" pair or wattage defaults stored
+  inline, so they are supplied at runtime rather than compiled in.
 - The setup defaults live in HII varstore data that the firmware builds at
   runtime; I could not locate an IFR `DEFAULT` opcode for the PPT question
   in the image. Even if a default were patched, it only takes effect after
