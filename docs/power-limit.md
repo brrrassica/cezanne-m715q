@@ -38,10 +38,41 @@ in this image, and it cannot be verified without hardware. **`v7` was not
 built** rather than shipping an unverifiable change that looks like a cap
 but may do nothing (or, worse, misconfigure the SMU).
 
-If the goal is protection on the bench, use the runtime cap below. If a
-firmware cap is still wanted later, the honest path is a small DXE driver
-that sends the SMU `SetPptLimit`/STAPM messages at boot, developed and
-tested on the mule with serial access - not a data patch.
+If the goal is protection on the bench, use the runtime cap below.
+
+## Why an injected `SetPptLimit` DXE driver is not a shortcut
+
+The next idea is always "inject a tiny DXE driver that sends the SMU
+message at boot". Feasibility check on this image:
+
+- The SMU code is the Carrizo/Zen-era path: the PEI volume has
+  `GnbSmuLoadPkgPowerParamsCZ`, `GnbSmuLoadStapmLimitParamsCZ`,
+  `GnbSmuLoadTdcLimitParamsCZ`, `GnbSmuLoadCtdpParamsCZ` (@0xD7F5xx),
+  i.e. it already *loads* these limits from a config structure.
+- The SMU firmware itself is in the signed PSP directory (0.19.53.0 on
+  the secondary $PL2 chain, plus the SMU FW/FW2 entries in $PL2 and the
+  $PL2 at 0x498000). A driver cannot change the SMU's message set.
+- A Zen2 (Matisse) needs SMU ~46.x and Zen3 (Cezanne) ~56.x; family 15h
+  (Bristol Ridge) uses yet another SMU interface. The message ID for
+  `SetPptLimit` differs per generation, and sending a wrong ID to an SMU
+  can hang the platform.
+- The driver would also need a dependency expression so it runs *after*
+  AGESA SMU init, and the DXE volume is nearly full.
+
+So a single driver "for any CPU" is not realistic, and it cannot be
+validated without the mule and serial access. Injecting an untested
+mailbox poke into a flash image is the kind of change that bricks a boot
+without giving any evidence it capped power.
+
+## Decision needed
+
+Pick one:
+1. Accept the runtime cap (`tools/power-cap.sh`) - safe, testable, but
+   re-applied after each boot.
+2. Get a larger power adapter - removes the brownout risk entirely.
+3. Authorize an experimental DXE driver: I can scaffold it and statically
+   validate the FFS/FV, but it would be untested until the mule with
+   serial is available and could fail to boot.
 
 ## Runtime cap for the mule
 
