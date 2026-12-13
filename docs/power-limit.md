@@ -78,8 +78,25 @@ have to poke raw mailbox registers):
 That is the right interface, but the protocol structure layout and the
 `SetPptLimit` service ID are not documented in the image and would have
 to be recovered by disassembling the V9/V10 request handlers - then
-validated on hardware. That is the remaining unknown, and it is why the
-driver is not built yet.
+validated on hardware.
+
+Disassembly progress (`AmdNbioSmuV10` DXE module, PE32+ EFI driver,
+`a334e8c1-f49f-49aa-9f82-9210205fc1fb`):
+
+- The protocol GUID is **`669ED5B1-49A3-4C59-9D2D-0432AD6CDB61`**
+  (`.data` VA 0xB198; it appears in ~48 DXE modules, i.e. it is the
+  shared SmuServices protocol).
+- The service request is function 0 of the protocol interface
+  (`call *(%rax)` after `gBS->LocateProtocol`, and `LocateProtocol` is at
+  `EFI_BOOT_SERVICES` offset 0x140 on x86-64, confirmed in the code).
+- The handler writes SMN mailbox registers (`0x3B10564`, `0x3B10998`…)
+  through a read/write helper; the message ID is supplied by the AGESA
+  caller, so the ID enum is not visible in this module.
+
+Recovering the exact `SetPptLimit` ID needs more disassembly across the
+AGESA callers, and any recovered value still has to be validated on the
+mule (a wrong ID can hang the SMU). The driver is therefore scaffolded,
+not flashed.
 
 ## Decision needed
 
