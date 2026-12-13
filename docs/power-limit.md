@@ -45,18 +45,25 @@ tested on the mule with serial access - not a data patch.
 
 ## Runtime cap for the mule
 
-`tools/power-cap.sh` applies 35 W through the SMU mailbox with
-`ryzenadj` (works on the 3600/Zen2; Zen3 and Zen1 support varies):
+`tools/power-cap.sh` detects the CPU family and applies the right cap:
 
 ```
 sudo tools/power-cap.sh            # 35000 mW
 sudo tools/power-cap.sh 30000      # different limit
+tools/power-cap.sh --dry-run       # show what it would do
 ```
 
-Notes:
+- **Zen (family 17h/19h, e.g. 3600/5600G):** `ryzenadj` sets
+  STAPM/PPT-fast/PPT-slow to the limit - a real socket power cap.
+- **Family 15h (Bristol Ridge A8-9600):** there is no SMU PPT mailbox, so
+  it derates the top P-state instead (`cpupower frequency-set --max
+  2.4GHz`), which is the only software lever. That reduces power but is
+  not a calibrated wattage cap.
 - It must be re-applied after every reboot.
-- The cap only works on Zen CPUs. The Bristol Ridge rescue CPU (A8-9600,
-  65 W TDP, family 15h) has no Zen SMU mailbox, so `ryzenadj` does nothing
-  there - on a 65 W brick, treat its full-load tests with care. The cap
-  matters for the 3600/5600G, whose default PPT is ~88 W.
-- A larger brick removes the brownout risk without derating the CPU.
+- Dispatch logic is covered by `tools/tests/test-power-cap.sh` (no
+  hardware needed).
+
+The 3600/5600G default PPT is ~88 W, so the Zen cap is what actually keeps
+a 65 W brick alive under load. A larger brick removes the brownout risk
+without derating the CPU - and is the only thing that helps the 65 W
+A8-9600 at full load.
