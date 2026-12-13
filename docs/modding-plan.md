@@ -208,8 +208,8 @@ PEG/Auto primary video, serial fallback console.
 ## 7. Verification sequence (mule only)
 
 1. Dump mule stock, verify against official capsule (`tools/rom-check.py`).
-2. Layer A image → external clip flash → POST with Athlon 200GE rescue
-   first (proves image integrity), then 3600 headless.
+2. Layer A image → external clip flash → POST with a Bristol Ridge rescue
+   CPU (A8-9600) first (proves image integrity), then 3600 headless.
 3. Serial/beep evidence at each stage; `psptool` on the image to confirm
    directory integrity after edits.
 4. Only after Layer A boots: Layer B ABL/SMU experiments.

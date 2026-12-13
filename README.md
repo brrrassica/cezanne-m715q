@@ -93,14 +93,17 @@ Both take the same ported firmware. There is **no** Zen 2 M715q — the
 M75q Gen 2 (Zen 2/4750G-class) is a different machine; don't confuse the two
 in marketplace listings. A Gen 1 unit without a supported CPU cannot boot or
 self-update: its factory BIOS predates Ryzen support, so a first flash with
-a Ryzen-capable BIOS must be done via clip, or use a cheap **Athlon 200GE**
-(supported by both BIOS generations) as a bring-up/rescue CPU.
+a Ryzen-capable BIOS must be done via clip, or use a cheap rescue CPU
+supported by both BIOS generations: a **Bristol Ridge A-series** (e.g.
+A8-9600, the native Gen 1 family - still present in M1XKT41A) or an
+**Athlon 200GE**.
 
 ## Plan
 
 1. **Phase 0 — test mule.** Buy/prepare a barebone M715q, boot it stock with
-   any CPU (Athlon 200GE is the universal rescue/bring-up CPU for both BIOS
-   generations), update to the latest Lenovo BIOS, dump its SPI chip **via
+   any CPU (a Bristol Ridge A-series such as the A8-9600, or an Athlon
+   200GE, is the universal rescue/bring-up CPU for both BIOS generations),
+   update to the latest Lenovo BIOS, dump its SPI chip **via
    the SOIC clip** twice (in-OS reading is locked — see below) and verify
    hashes. That dump (not another unit's) is the base for all mods.
 2. **First modded build must strip `AmdSpiRomProtect`** (three modules,

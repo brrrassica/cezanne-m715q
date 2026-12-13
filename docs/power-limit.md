@@ -55,6 +55,8 @@ sudo tools/power-cap.sh 30000      # different limit
 
 Notes:
 - It must be re-applied after every reboot.
-- The rescue CPU (Athlon 200GE) is already 35 W TDP, so the cap mainly
+- The cap only works on Zen CPUs. The Bristol Ridge rescue CPU (A8-9600,
+  65 W TDP, family 15h) has no Zen SMU mailbox, so `ryzenadj` does nothing
+  there - on a 65 W brick, treat its full-load tests with care. The cap
   matters for the 3600/5600G, whose default PPT is ~88 W.
 - A larger brick removes the brownout risk without derating the CPU.
