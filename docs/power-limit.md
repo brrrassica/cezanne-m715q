@@ -104,6 +104,34 @@ AGESA callers, and any recovered value still has to be validated on the
 mule (a wrong ID can hang the SMU). The driver is therefore scaffolded,
 not flashed.
 
+## v7 scaffold (built, statically validated)
+
+`roms/m715q-agesa-transplant-v7.rom` (sha256
+`16d8d22ec0b23eb21a080ecc998da03230e6f6eb460919c47d59ef86707566c4`) is
+`v4` plus `drivers/smu-power-cap`, a fail-safe DXE driver:
+
+- FFS `A72E5C10-2B7D-4E63-9D41-5F0C8B1A6E42`, sections DXE_DEPEX
+  (`PUSH 669ED5B1-... END`), PE32, UI.
+- It locates the SmuServices protocol and then does nothing:
+  `SMU_PPT_MSG_ID` is 0 until the message ID is verified on the mule.
+- Validation: the nested DXE FV has 440 files (v4 had 439); the only
+  added file is the driver; all 439 shared files are byte-identical to
+  v4; its PE32 equals the compiled binary and its depex is correct; the
+  outer FV header checksum is valid and everything before the BIOS FV is
+  identical to v4. (fv-validate.py still reports the same pre-existing
+  per-file checksum errors that untouched v4 has.)
+
+Flashing v7 on the mule is a safe test of the injection/LZMA-growth
+pipeline (the driver is a no-op), not a power cap.
+
+## APCB token check
+
+The donor APCB `TOKN` group was decoded with the published APCB v3 token
+layout (boolean/u8/u16/u32 records keyed by a 32-bit UID). Its values are
+memory/voltage timings - no PPT/TDP token, and no 35000/65000/88000 value.
+The Lenovo APCB has no `TOKN` group at all. So APCB is not a route to the
+power limit either.
+
 ## Decision needed
 
 Pick one:
