@@ -132,6 +132,19 @@ memory/voltage timings - no PPT/TDP token, and no 35000/65000/88000 value.
 The Lenovo APCB has no `TOKN` group at all. So APCB is not a route to the
 power limit either.
 
+## P-state limit is not writable
+
+The ID-free fallback (cap via MSR `0xC0010061`) does not work. Per the AMD
+BKDG (coreboot `src/include/cpu/amd/msr.h`, CoreFreq issue #87):
+
+- `PstateMaxVal` = bits 6:4, read-only ("Error-on-write")
+- `CurPstateLimit` = bits 2:0, read-only ("Error-on-write")
+
+A `wrmsr` to `0xC0010061` raises #GP, i.e. it would fault the driver at
+boot instead of capping the CPU. The P-state *definition* MSRs
+(`0xC0010064+i`) are writable with a kernel module, but rewriting P0's
+FID/VID is far riskier than the original problem.
+
 ## Decision needed
 
 Pick one:
