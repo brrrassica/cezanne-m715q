@@ -36,6 +36,64 @@ sha256 `5427301d3213bc05ef222b28b889e3f6a4af10513e4396827d82e8c2aef9522d`
   mixed-AGESA image is expected to be unbootable until the full module set
   (CCX, NBIO, memory, APCB, microcode) is consistent.
 
+## v2
+
+`roms/m715q-agesa-transplant-v2.rom`
+sha256 `c5b3512c00c67f52d1dd2f96533974090d71a367665fa362cd1e7851e8ff85da`
+
+- First replacement inside the nested LZMA DXE volume:
+  `AmdSocAm4RvDxe` (`90A06ED8-…`), done with `tools/ffs-replace.py`'s
+  nested path (decompress → patch FV → recompress → 0xFF-pad to the old
+  section size).
+- Verified: the module's PE32 sha256 equals the donor's
+  (`88f538705a225eef0fa0889bb861d7039949f947c251639e3e53bdfb7856a214`).
+
+## v3
+
+`roms/m715q-agesa-transplant-v3.rom`
+sha256 `e071fe2d71f4559775d52d11e6f78bd5a35c30c003f229f10bb6a9f1409a9ea1`
+
+- Full AGESA-volume rebuild (`tools/transplant.py`):
+  - PEI FV: 33 modules replaced, 4 inserted (`AmdSocAm4CznPei`,
+    `AmdSocAm4MtsPei`, `AmdCcxZen3CznPei`, `AmdCcxZen3Pei`).
+  - nested DXE FV: 57 replaced, 5 inserted (`AmdSocAm4CznDxe`,
+    `AmdSocAm4MtsDxe`, `AmdCcxZen3CznDxe`, `AmdCcxZen3Dxe`,
+    `AmdCcxZen3Smm`).
+  - 14 obsolete Lenovo-only modules removed to make room (Carrizo `Cz`,
+    `Xv`, Zen1 PSP `V1`, `Unb`, …): the DXE FV was 99.98% full.
+  - PEI trailing pad shrunk from the front; the PSP/fTPM NV bytes at
+    `0xFFE000…` stay at the same absolute addresses (verified).
+  - LZMA section `0x30853C → 0x302724`; the enclosing FFS shrank and the
+    following files moved back, so no outer-FV growth was needed.
+- Verified: every donor-named module that is present has a TE/PE32 hash
+  matching the donor (62/62 in DXE, 37/37 in PEI except
+  `AmdMemAm4ZpPei`, whose Lenovo GUID maps to a differently-named donor
+  module and was therefore not replaced); no duplicate FFS GUIDs; strict
+  structural walk of both FVs (`tools/fv-validate.py`).
+- Note: `uefiextract`'s nested-volume extraction is flaky in this build
+  (identical images sometimes yield the nested tree, sometimes not), so
+  v3 was validated by decompressing the LZMA section ourselves and
+  parsing it directly.
+
+## v4 / v5 / v6 ($BL2)
+
+`tools/bl2-patch.py` rewrites the primary `$BL2` BIOS directory at
+`0x478000` (the second copy at `0x5e7000` is left untouched) and recomputes
+its fletcher32 checksum (pspTool verifies it). All three are verified by
+pspTool with valid checksums; microcode payloads are byte-identical to the
+donor's.
+
+| Image | sha256 | APCB policy | Added microcode |
+| --- | --- | --- | --- |
+| v4 | `7db5cb14…` | untouched | Cezanne 0xA500014, Matisse 0x8701035 (reuses Zen1 slot 8) |
+| v5 | `c8671f68…` | APCB_COPY inst0/1 ← donor | Cezanne 0xA500014, Matisse 0x8701035 |
+| v6 | `161f85e5…` | APCB_COPY + APCB inst0 ← donor | Cezanne 0xA500014, Matisse 0x8701035 |
+
+APCB caveat: the donor is an ASRock AB350M-HDV; its APCB encodes that
+board's DRAM topology. v5/v6 are experiments, not expected to train
+memory correctly on the M715q. v4 keeps Lenovo APCB and only adds
+CPU-family microcode.
+
 ## Lessons
 
 - FFS sections must be 4-byte aligned; the donor dependency section is
@@ -43,3 +101,9 @@ sha256 `5427301d3213bc05ef222b28b889e3f6a4af10513e4396827d82e8c2aef9522d`
   UEFITool silently drops the UI/version sections and the module loses
   its name.
 - FV file walk must skip all-FF pad files instead of stopping at them.
+- A decompressed UEFI LZMA payload is the *whole* section content
+  (raw section + volume-image section + FV), not just the FV; recompressing
+  only the FV produces a stream UEFITool rejects.
+- `$BL2` entries are 0x18 bytes: type u8, region u8, flags u16
+  (instance = bits 4–7, subprogram = bits 8–10), size u32, offset u32
+  (0xFF000000-based), rsv0 u32, destination u64.

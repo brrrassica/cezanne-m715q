@@ -17,3 +17,4 @@ ssh/
 build/
 
 !roms/**
+__pycache__/

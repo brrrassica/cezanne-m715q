@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replace one FFS file's contents inside an uncompressed firmware volume.
+"""Replace one FFS file's contents inside a firmware volume.
 
 Usage: ffs-replace.py <rom-in> <rom-out> <file-guid> <donor-ffs-file> [--fv <offset>]
 
@@ -11,14 +11,23 @@ The target file keeps its original total size: the donor body is padded
 with 0xFF (or truncated if larger than the slot). Header and data
 checksums are recomputed per EDK2 rules. The FV header is untouched.
 
-Only works on top-level, uncompressed FVs (e.g. the M715q PEI volume at
-0xD00000). Use --fv to pin the FV base; otherwise the first FV containing
-the GUID is used.
+Works on top-level uncompressed FVs (e.g. the M715q PEI volume at
+0xD00000) and, as a fallback, inside LZMA-compressed GUID-defined sections
+(e.g. the M715q DXE volume). Use --fv to pin the FV base; otherwise the
+first FV containing the GUID is used.
+
+For compressed volumes the whole LZMA payload is decompressed, patched and
+recompressed, then padded with 0xFF back to the original section size. The
+enclosing section/FFS sizes are therefore unchanged (the EDK2 LZMA decoder
+stops after the declared uncompressed size, ignoring trailing padding).
 """
+import lzma
 import struct
 import sys
+import uuid
 
 FVH_SIG = b'_FVH'
+LZMA_GUID = uuid.UUID('EE4E5898-3914-4259-9D6E-DC7BD79403CF').bytes_le
 FFS_ATTRIB_LARGE = 0x01
 FFS_ATTRIB_CHECKSUM = 0x40  # EFI_FV_FILE_ATTRIB_CHECKSUM
 
@@ -51,8 +60,8 @@ def iter_ffs(rom, fv_base):
     fv_len = u64(rom, fv_base + 0x20)
     hdr_len = u16(rom, fv_base + 0x30)
     off = fv_base + hdr_len
-    end = fv_base + fv_len
-    while off < end - 4:
+    end = min(fv_base + fv_len, len(rom))
+    while off + 24 <= end:
         size = u24(rom, off + 0x14)
         attrs = rom[off + 0x13]
         hdr = 24
@@ -63,6 +72,90 @@ def iter_ffs(rom, fv_base):
             break
         yield off, hdr, size, rom[off:off+16]
         off = align8(off + size)
+
+
+def replace_ffs(buf, guid, donor, fv_pin=None):
+    """Replace the FFS file `guid` in `buf`. Returns (new_buf, message) or None."""
+    for base, length in find_fvs(buf):
+        if fv_pin is not None and base != fv_pin:
+            continue
+        for off, hdr, size, g in iter_ffs(buf, base):
+            if g != guid:
+                continue
+            old = bytes(buf[off:off+size])
+            d_hdr = 24 if not (donor[0x13] & FFS_ATTRIB_LARGE) else 32
+            d_body = donor[d_hdr:]
+            body_len = size - hdr
+            if len(d_body) > body_len:
+                return None, (f"donor body {len(d_body):#x} > slot "
+                              f"{body_len:#x}: would truncate; aborting")
+            new_body = d_body + b'\xff' * (body_len - len(d_body))
+            new_file = recompute_checksums(old[:hdr] + new_body, hdr)
+            out = bytearray(buf)
+            out[off:off+size] = new_file
+            return out, (f"FV {base:#x}: replaced file at {off:#x} "
+                         f"({size:#x} bytes), donor body {len(d_body):#x} "
+                         f"padded to {body_len:#x}")
+    return None
+
+
+def _lzma_decompress(body):
+    """UEFI LZMA: 5-byte props (props + dict) + 8-byte size, raw LZMA1."""
+    prop = body[0]
+    dict_size = int.from_bytes(body[1:5], 'little')
+    usize = int.from_bytes(body[5:13], 'little')
+    lc = prop % 9
+    rest = prop // 9
+    lp, pb = rest % 5, rest // 5
+    filt = [{'id': lzma.FILTER_LZMA1, 'dict_size': dict_size,
+             'lc': lc, 'lp': lp, 'pb': pb}]
+    d = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=filt)
+    data = d.decompress(body[13:])
+    if not d.eof and not d.needs_input:
+        data += d.decompress(b'')
+    data = data[:usize]
+    if len(data) != usize:
+        raise ValueError(f"LZMA short decode {len(data):#x} != {usize:#x}")
+    return data, filt
+
+
+def _lzma_compress(data, filt, slot):
+    """Recompress `data`, pad with 0xFF to `slot` bytes. Returns body or None."""
+    filt = [dict(f, preset=9 | lzma.PRESET_EXTREME) for f in filt]
+    comp = lzma.compress(data, format=lzma.FORMAT_RAW, filters=filt)
+    props = (filt[0]['pb'] * 5 + filt[0]['lp']) * 9 + filt[0]['lc']
+    header = (bytes([props]) + filt[0]['dict_size'].to_bytes(4, 'little')
+              + len(data).to_bytes(8, 'little'))
+    if len(header) + len(comp) > slot:
+        return None
+    return header + comp + b'\xff' * (slot - len(header) - len(comp))
+
+
+def replace_in_lzma(rom, guid, donor):
+    """Patch `guid` inside the first LZMA-compressed FV that contains it."""
+    pos = rom.find(LZMA_GUID)
+    while pos != -1:
+        base = pos - 4
+        size = u24(rom, base)
+        if rom[base + 3] == 0x02 and size > 0x18:
+            body = bytes(rom[base + 0x18:base + size])
+            try:
+                data, filt = _lzma_decompress(body)
+            except (ValueError, lzma.LZMAError):
+                pos = rom.find(LZMA_GUID, pos + 1)
+                continue
+            res = replace_ffs(bytearray(data), guid, donor)
+            if res:
+                new_data, msg = res
+                new_body = _lzma_compress(bytes(new_data), filt, len(body))
+                if new_body is None:
+                    return None, "recompressed LZMA payload does not fit slot"
+                out = bytearray(rom)
+                out[base + 0x18:base + size] = new_body
+                return out, (f"LZMA section {base:#x} ({size:#x} bytes): {msg}; "
+                             f"recompressed payload fits")
+        pos = rom.find(LZMA_GUID, pos + 1)
+    return None
 
 
 def recompute_checksums(buf, hdr_len):
@@ -100,34 +193,16 @@ def main():
     rom = bytearray(open(rom_in, 'rb').read())
     donor = open(donor_path, 'rb').read()
 
-    target = None
-    for base, length in find_fvs(rom):
-        if fv_pin is not None and base != fv_pin:
-            continue
-        for off, hdr, size, g in iter_ffs(rom, base):
-            if g == guid:
-                target = (base, off, hdr, size)
-                break
-        if target:
-            break
-    if not target:
-        print(f"GUID {guid_s} not found in any uncompressed FV")
+    res = replace_ffs(rom, guid, donor, fv_pin)
+    if res:
+        out, msg = res
+    else:
+        out, msg = replace_in_lzma(rom, guid, donor)
+    if out is None:
+        print(f"GUID {guid_s} not found in any FV ({msg or 'uncompressed or LZMA'})")
         return 1
-    base, off, hdr, size = target
-    old = bytes(rom[off:off+size])
-    d_hdr = 24 if not (donor[0x13] & FFS_ATTRIB_LARGE) else 32
-    d_body = donor[d_hdr:]
-    body_len = size - hdr
-    if len(d_body) > body_len:
-        print(f"donor body {len(d_body):#x} > slot {body_len:#x}: would truncate; aborting")
-        return 1
-    new_body = d_body + b'\xff' * (body_len - len(d_body))
-    new_file = old[:hdr] + new_body
-    new_file = recompute_checksums(new_file, hdr)
-    rom[off:off+size] = new_file
-    open(rom_out, 'wb').write(rom)
-    print(f"FV {base:#x}: replaced file at {off:#x} ({size:#x} bytes), "
-          f"donor body {len(d_body):#x} padded to {body_len:#x}")
+    open(rom_out, 'wb').write(out)
+    print(msg)
     return 0
 
 

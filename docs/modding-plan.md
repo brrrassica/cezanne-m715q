@@ -74,6 +74,10 @@ risky:
    video to *PEG*/*Auto*, disable *Integrate Graphics Controller*, and
    raise any CPU-support cap.
 
+Status: layers A1–A4 are built as `roms/m715q-agesa-transplant-v3.rom`
+(AGESA volumes) and A1/A2 as `v4`–`v6` ($BL2 microcode, optional APCB);
+see `docs/transplant-log.md`. Nothing is boot-tested.
+
 **Layer B — PSP directory blobs (test only on the mule):**
 7. **SMU offchip firmware** (dirs 1/2/3/4) and **ABL0–6**: these are the
    Zen1-generation ABLs (18.1.25.30 / 18.1.30.20). The donor's Zen3-generation
