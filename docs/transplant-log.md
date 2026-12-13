@@ -94,6 +94,13 @@ board's DRAM topology. v5/v6 are experiments, not expected to train
 memory correctly on the M715q. v4 keeps Lenovo APCB and only adds
 CPU-family microcode.
 
+## v7 (not built)
+
+Requested: `v4` plus a hard 35 W power cap. Not built - the firmware has
+no stored power-limit value to patch, and the SMU firmware that enforces
+limits is signature-protected. See `docs/power-limit.md` for the
+evidence and for the runtime cap (`tools/power-cap.sh`).
+
 ## Lessons
 
 - FFS sections must be 4-byte aligned; the donor dependency section is
