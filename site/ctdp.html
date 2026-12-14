@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cTDP &amp; CBS limits · M715q firmware notes</title>
+<meta name="description" content="cTDP and the PPT/TDC/EDC knobs in the Lenovo image.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a class="active" href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Advanced: firmware internals</span> <span>/</span> <span aria-current="page">cTDP &amp; CBS limits</span></nav>
+<article class="prose">
+<h1 id="ctdp-and-the-cbs-power-knobs-in-the-lenovo-m715q-image">cTDP and the CBS power knobs in the Lenovo M715q image</h1>
+<p>Findings from <code>donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom</code> (ThinkCentre M715q, 2400GE), cross-checked against the ASRock AB350M-HDV 10.50 donor. All offsets are into <code>16 4F1C52D3-.../78 CbsSetupDxeZP/1 PE32 image section/body.bin</code> unless noted.</p>
+<h2 id="short-answer">Short answer</h2>
+<p>cTDP is a normal <strong>AMD CBS</strong> option that is already compiled into the Lenovo firmware: the HII questions, the varstore, and the AGESA consumer are all present. Unlike the SMU PPT mailbox (<code>0x3B10528</code>), there is <strong>no message ID to guess</strong> - AGESA reads the CBS variable and programs the SMU itself. A 35 W cap via cTDP is therefore a configuration change, not a new SMU interface.</p>
+<h2 id="where-it-lives">Where it lives</h2>
+<ul>
+<li>Module: <code>78 CbsSetupDxeZP</code> (PE32 image section).</li>
+<li>HII forms package at <code>0x8a34</code> (length <code>0x4378</code>); string package at <code>0xce14</code> (length <code>0xdf6d</code>, <code>en-US</code>, string ids <code>1..0x35e</code>).</li>
+<li>IFR root: <code>FORM_SET @0x8a38</code> (title token <code>0x35e3</code>) -&gt; <code>FORM @0xb751</code> (title token <code>0x7004</code>).</li>
+<li>Varstore: <strong>NBIO Common Options</strong>, id <code>0x5000</code>. The form contents (NBIO RAS, PCIe, SATA, XHCI, I2C, UART, fan, PPT/TDC/EDC, cTDP) identify the page; its title tokens do not resolve in this string package, so the menu label cannot be read directly from the IFR.</li>
+</ul>
+<h2 id="the-questions-parsed-ifr-2-byte-headers-opcode--len7scope1">The questions (parsed IFR, 2-byte headers <code>OpCode + Len:7/Scope:1</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>prompt</th>
+<th>opcode</th>
+<th>address</th>
+<th>question id</th>
+<th>varstore</th>
+<th>offset</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cTDP Control</code></td>
+<td><code>ONE_OF</code></td>
+<td><code>0xb879</code></td>
+<td><code>0x95</code></td>
+<td><code>0x5000</code></td>
+<td><code>0xdb</code></td>
+</tr>
+<tr>
+<td><code>cTDP</code></td>
+<td><code>NUMERIC</code></td>
+<td><code>0xb8a6</code></td>
+<td><code>0x96</code></td>
+<td><code>0x5000</code></td>
+<td><code>0xdc</code></td>
+</tr>
+<tr>
+<td><code>PPT Control</code></td>
+<td><code>ONE_OF</code></td>
+<td><code>0xbcd5</code></td>
+<td><code>0xaf</code></td>
+<td><code>0x5000</code></td>
+<td><code>0xf9</code></td>
+</tr>
+<tr>
+<td><code>PPT Limit</code></td>
+<td><code>NUMERIC</code></td>
+<td><code>0xbd02</code></td>
+<td><code>0xb0</code></td>
+<td><code>0x5000</code></td>
+<td><code>0xfa</code></td>
+</tr>
+<tr>
+<td><code>TDC Control</code></td>
+<td><code>ONE_OF</code></td>
+<td><code>0xbd29</code></td>
+<td>-</td>
+<td><code>0x5000</code></td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>TDC limit</code></td>
+<td><code>NUMERIC</code></td>
+<td><code>0xbd56</code></td>
+<td>-</td>
+<td><code>0x5000</code></td>
+<td><code>0xff</code></td>
+</tr>
+<tr>
+<td><code>EDC Control</code></td>
+<td><code>ONE_OF</code></td>
+<td><code>0xbd7d</code></td>
+<td>-</td>
+<td><code>0x5000</code></td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>EDC limit</code></td>
+<td><code>NUMERIC</code></td>
+<td><code>0xbdaa</code></td>
+<td>-</td>
+<td><code>0x5000</code></td>
+<td><code>0x104</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>cTDP Control</code> options (compiled <code>ONE_OF_OPTION</code> records):</p>
+<pre><code>Auto   = 0   &quot;Auto = Use the fused cTDP&quot;
+Manual = 1   &quot;Manual = User can set customized cTDP&quot;</code></pre>
+<p><code>cTDP</code> is a numeric wattage field (<code>"cTDP [W] 0 = Invalid value."</code>) and is guarded by a <code>SUPPRESS_IF</code> containing <code>EQ_ID_VAL(qid=0x95, value=1)</code> under a <code>NOT</code> - i.e. it is only shown when <code>cTDP Control == Manual</code>.</p>
+<p><code>PPT Control</code>, <code>TDC Control</code>, <code>EDC Control</code> and their limit fields, plus <code>FIT Control</code>/<code>FIT Limit Scalar</code> and <code>cHTC Control</code>/<code>cHTC</code>, are in the same form. <code>Custom Pstates / Throttling</code> also has its own varstore.</p>
+<h2 id="visibility">Visibility</h2>
+<p>The IFR scope path to <code>cTDP Control</code> is</p>
+<pre><code>FORM_SET @0x8a38
+  FORM @0xb751
+    ONE_OF @0xb879  cTDP Control</code></pre>
+<p>with <strong>no <code>SUPPRESS_IF</code> or <code>GRAY_OUT_IF</code></strong> in the path. So the question is not conditionally hidden; the only suppression nearby is the expected <code>cTDP [W]</code>-unless-<code>Manual</code> rule. Whether the setup browser actually shows the page depends on the top-level menu policy, which the mule confirms.</p>
+<h2 id="agesa-side">AGESA side</h2>
+<p>The image also contains the AGESA consumer: ASCII debug strings <code>uCTDP_Enable</code>, <code>Original TDP: %d</code>, <code>Target TDP: %d</code> (<code>47 AmdNbioBaseCZDxe</code>) and <code>cTDP: %d</code>. This is the code that turns the CBS value into SMU programming - the part we do not have to write.</p>
+<h2 id="asrock-donor-comparison">ASRock donor comparison</h2>
+<p><code>122 CbsSetupDxeZP</code> in the AB350M-HDV 10.50 dump exposes the same <code>cTDP Control</code> / <code>cTDP</code> strings (<code>Auto = Use the fused cTDP</code>, <code>Manual = User can set customized cTDP</code>, <code>cTDP [W] 0 = Invalid value.</code>). This is a standard AMD CBS feature, not an ASRock/ODM extra.</p>
+<h2 id="why-this-beats-the-eco-mode--ppt-route">Why this beats the Eco Mode / PPT route</h2>
+<ul>
+<li>AGESA owns the programming; no SMU message ID has to be recovered.</li>
+<li>The value lives in an NVRAM variable, so it can be changed in setup or by writing the CBS variable directly.</li>
+<li><code>drivers/smu-power-cap</code> stays useful only as a fallback / for limits CBS does not expose.</li>
+</ul>
+<h2 id="caveats">Caveats</h2>
+<ul>
+<li>cTDP is a <strong>socket</strong> power budget, not wall power. A 35 W cTDP plus platform overhead is still the number to check against the brick.</li>
+<li>Which <code>CbsSetupDxe*</code> variant runs depends on the CPU family and the AGESA transplant: <code>ZP</code> (Zen), <code>RV</code> (Raven Ridge APU), and the 3600 is Zen2; the A8-9600 is family 15h with a different AGESA entirely. Verify on the mule which module is active.</li>
+<li>The question offsets above are for <code>CbsSetupDxeZP</code> in the 2400GE image; a transplant can change them.</li>
+</ul>
+<h2 id="reproduction">Reproduction</h2>
+<div class="sourceCode" id="cb3"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uefiextract</span> donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom all</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="va">f</span><span class="op">=</span><span class="st">&#39;.../78 CbsSetupDxeZP/1 PE32 image section/body.bin&#39;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="fu">strings</span> <span class="at">-e</span> l <span class="at">-n</span> 4 <span class="st">&quot;</span><span class="va">$f</span><span class="st">&quot;</span> <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-iE</span> <span class="st">&#39;cTDP|PPT|TDC|EDC&#39;</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># the IFR is a 2-byte-header opcode stream: search for the prompt id</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co"># (e.g. 0x211 = cTDP Control) preceded by ONE_OF (05) and its length.</span></span></code></pre></div>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="power-limits.html"><span class="related-title">Power limits</span><span class="related-sum">What the firmware can and cannot cap, and the runtime cap.</span></a>
+<a class="related-card" href="eco-mode.html"><span class="related-title">Eco Mode</span><span class="related-sum">How AMD AOD &quot;Eco Mode&quot; really works.</span></a>
+<a class="related-card" href="power-delivery.html"><span class="related-title">Power delivery</span><span class="related-sum">CPU/SoC VRM, DLDOs, DRAM rails and board sequencing in firmware.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="power-limits.html"><span>Previous</span>Power limits</a><a class="next" href="eco-mode.html"><span>Next</span>Eco Mode</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#short-answer">Short answer</a></li>
+<li class="lvl2"><a href="#where-it-lives">Where it lives</a></li>
+<li class="lvl2"><a href="#the-questions-parsed-ifr-2-byte-headers-opcode--len7scope1">The questions (parsed IFR, 2-byte headers OpCode + Len:7/Scope:1)</a></li>
+<li class="lvl2"><a href="#visibility">Visibility</a></li>
+<li class="lvl2"><a href="#agesa-side">AGESA side</a></li>
+<li class="lvl2"><a href="#asrock-donor-comparison">ASRock donor comparison</a></li>
+<li class="lvl2"><a href="#why-this-beats-the-eco-mode--ppt-route">Why this beats the Eco Mode / PPT route</a></li>
+<li class="lvl2"><a href="#caveats">Caveats</a></li>
+<li class="lvl2"><a href="#reproduction">Reproduction</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

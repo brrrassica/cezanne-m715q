@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentation index · M715q firmware notes</title>
+<meta name="description" content="The documentation map, reading paths and conventions.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a class="active" href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Reference</span> <span>/</span> <span aria-current="page">Documentation index</span></nav>
+<article class="prose">
+<h1 id="documentation-index">Documentation index</h1>
+<p>This directory is the project's knowledge base. If you are new here, read the top-level <a href="overview.html"><code>../README.md</code></a> first for what the project is, then come back here.</p>
+<h2 id="where-to-start-by-task">Where to start, by task</h2>
+<table>
+<thead>
+<tr>
+<th>If you want to…</th>
+<th>Read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>know what is done, what is blocked, and what to do next</td>
+<td><a href="status.html"><code>status.md</code></a></td>
+</tr>
+<tr>
+<td>understand the stock image's layout</td>
+<td><a href="firmware-map.html"><code>firmware-map.md</code></a></td>
+</tr>
+<tr>
+<td>set up an M715q for modding safely</td>
+<td><a href="compatibility.html"><code>hardware-bringup.md</code></a></td>
+</tr>
+<tr>
+<td>recover a bricked mule</td>
+<td><a href="recovery.html"><code>recovery.md</code></a></td>
+</tr>
+<tr>
+<td>understand the porting strategy and risks</td>
+<td><a href="modding-plan.html"><code>modding-plan.md</code></a>, <a href="porting.html"><code>firmware-porting.md</code></a></td>
+</tr>
+<tr>
+<td>see exactly what each built image changed</td>
+<td><a href="build-history.html"><code>transplant-log.md</code></a></td>
+</tr>
+<tr>
+<td>understand the power-cap options</td>
+<td><a href="power-limits.html"><code>power-limit.md</code></a>, <a href="ctdp.html"><code>ctdp.md</code></a>, <a href="eco-mode.html"><code>eco-mode.md</code></a></td>
+</tr>
+<tr>
+<td>find the power-delivery code or compare it between two images</td>
+<td><a href="power-delivery.html"><code>power-delivery.md</code></a></td>
+</tr>
+<tr>
+<td>find the Super I/O access code</td>
+<td><a href="superio.html"><code>superio.md</code></a></td>
+</tr>
+<tr>
+<td>find the memory-training code</td>
+<td><a href="memory-training.html"><code>memory-training.md</code></a></td>
+</tr>
+<tr>
+<td>use or extend the scripts</td>
+<td><a href="tools.html"><code>tools.md</code></a></td>
+</tr>
+<tr>
+<td>decode an acronym or firmware term</td>
+<td><a href="glossary.html"><code>glossary.md</code></a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="all-documents">All documents</h2>
+<table>
+<thead>
+<tr>
+<th>Document</th>
+<th>What it answers</th>
+<th>Kind</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="status.html"><code>status.md</code></a></td>
+<td>Current state of every workstream, image matrix, blockers, next actions, acceptance criteria</td>
+<td>living snapshot</td>
+</tr>
+<tr>
+<td><a href="firmware-map.html"><code>firmware-map.md</code></a></td>
+<td>Full map of the 16 MiB M1XKT41A image: FVs, PSP/BIOS directories, microcode, key modules, NVAR</td>
+<td>reference</td>
+</tr>
+<tr>
+<td><a href="modding-plan.html"><code>modding-plan.md</code></a></td>
+<td>Excision/insertion targets, module correspondence, headless-POST halt points, CPU gating evidence, risks, verification sequence</td>
+<td>plan</td>
+</tr>
+<tr>
+<td><a href="build-history.html"><code>transplant-log.md</code></a></td>
+<td>Version-by-version record of the built images (<code>v1</code>–<code>v7</code>) and the lessons from building them</td>
+<td>historical log</td>
+</tr>
+<tr>
+<td><a href="porting.html"><code>firmware-porting.md</code></a></td>
+<td>Step-by-step porting guide and known failure signatures</td>
+<td>guide</td>
+</tr>
+<tr>
+<td><a href="compatibility.html"><code>hardware-bringup.md</code></a></td>
+<td>Preparing a mule: dump, SPI lock, headless verification, flashing workflow, power target</td>
+<td>guide</td>
+</tr>
+<tr>
+<td><a href="recovery.html"><code>recovery.md</code></a></td>
+<td>Brick diagnosis and external recovery runbook, including the 1.8 V flash warning</td>
+<td>runbook</td>
+</tr>
+<tr>
+<td><a href="power-limits.html"><code>power-limit.md</code></a></td>
+<td>What the firmware can and cannot cap, the SMU-services route, the fail-safe driver scaffold, the runtime cap</td>
+<td>research + decision record</td>
+</tr>
+<tr>
+<td><a href="ctdp.html"><code>ctdp.md</code></a></td>
+<td>cTDP and the PPT/TDC/EDC CBS knobs in the Lenovo image, with the traced form hierarchy and varstore offsets</td>
+<td>research</td>
+</tr>
+<tr>
+<td><a href="eco-mode.html"><code>eco-mode.md</code></a></td>
+<td>How AMD's AOD "Eco Mode" preset really works (PPT/TDC/EDC from a group table)</td>
+<td>research</td>
+</tr>
+<tr>
+<td><a href="power-delivery.html"><code>power-delivery.md</code></a></td>
+<td>Which modules control CPU/SoC VRM, DLDOs, DRAM VDDIO/VDDP/VTT, board sequencing; how to compare two images</td>
+<td>research + procedure</td>
+</tr>
+<tr>
+<td><a href="superio.html"><code>superio.md</code></a></td>
+<td>Which modules drive the IT8738 LPC Super I/O, its ACPI index/data access, keyboard/serial/GPIO paths; how to compare</td>
+<td>research + procedure</td>
+</tr>
+<tr>
+<td><a href="memory-training.html"><code>memory-training.md</code></a></td>
+<td>The DRAM init/training pipeline (SPD, VDDIO, address map, PMU training, S3, APOB) and its modules; how to compare</td>
+<td>research + procedure</td>
+</tr>
+<tr>
+<td><a href="tools.html"><code>tools.md</code></a></td>
+<td>Every script in <code>tools/</code> and <code>drivers/smu-power-cap/</code>: purpose, usage, inputs, outputs, caveats</td>
+<td>reference</td>
+</tr>
+<tr>
+<td><a href="glossary.html"><code>glossary.md</code></a></td>
+<td>Acronyms and firmware/CPU terms used throughout the repo</td>
+<td>reference</td>
+</tr>
+</tbody>
+</table>
+<p>Related material outside <code>docs/</code>:</p>
+<ul>
+<li><a href="https://github.com/brrrassica/cezanne-m715q/blob/main/donors/dumps/m715q-10vh-2400ge/README.md"><code>../donors/dumps/m715q-10vh-2400ge/README.md</code></a> — the stock dump vs the official Lenovo capsule, and how the dump was validated.</li>
+<li><a href="https://github.com/brrrassica/cezanne-m715q/blob/main/tools/mem-bandwidth.md"><code>../tools/mem-bandwidth.md</code></a> — the STREAM benchmark and the DDR4-2666 "1333 MT/s" reporting artifact.</li>
+<li><a href="https://github.com/brrrassica/cezanne-m715q/blob/main/drivers/smu-power-cap/README.md"><code>../drivers/smu-power-cap/README.md</code></a> — the fail-safe power-cap driver scaffold.</li>
+<li><code>../notes/README.md</code> — what belongs in local, gitignored notes.</li>
+</ul>
+<h2 id="conventions-used-in-these-docs">Conventions used in these docs</h2>
+<ul>
+<li><strong>Offsets are hexadecimal</strong> and refer to the file named at the top of the document. If a doc does not name a file, it refers to <code>donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom</code>.</li>
+<li><strong>"Stock dump"</strong> means <code>m1xkt41a-stock.rom</code> (consensus clip read); <strong>"official capsule"</strong> means <code>IMAGEM1X.rom</code>. See the donor README for why they differ in per-machine regions.</li>
+<li><strong>Evidence is labelled.</strong> "Verified" means it was checked against the actual image or hardware; "expected", "hypothesis" and "unproven" mean it has not been confirmed yet. Do not upgrade a hypothesis to a fact without a check.</li>
+<li><strong>Built images</strong> live in <code>roms/</code> (tracked) with <code>roms/SHA256SUMS</code>. Working images and extractions live in <code>build/</code> (gitignored).</li>
+<li><strong>Personal material</strong> (SSH details, machine serials, private findings) goes in <code>notes/*.local.md</code>, which is gitignored. Anything addressed to the repo owner rather than a future user belongs there.</li>
+<li>Nothing in this repo has been boot-tested on the target hardware yet. Keep that distinction explicit.</li>
+</ul>
+<h2 id="documentation-upkeep">Documentation upkeep</h2>
+<p>When a change makes a statement in a doc false, fix the doc in the same commit as the change. The most common rot is in the status/version tables (<code>status.md</code>, <code>transplant-log.md</code>, <code>power-limit.md</code>) and in the "planned/not built" vs "built" wording. If you add a tool, add its row to <code>tools.md</code>. If you add a doc, add it to the two tables above.</p>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="glossary.html"><span class="related-title">Glossary</span><span class="related-sum">Acronyms and firmware/CPU terms used throughout the repo.</span></a>
+<a class="related-card" href="overview.html"><span class="related-title">Overview</span><span class="related-sum">What this project is, what it targets, and what it does not.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="glossary.html"><span>Previous</span>Glossary</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#where-to-start-by-task">Where to start, by task</a></li>
+<li class="lvl2"><a href="#all-documents">All documents</a></li>
+<li class="lvl2"><a href="#conventions-used-in-these-docs">Conventions used in these docs</a></li>
+<li class="lvl2"><a href="#documentation-upkeep">Documentation upkeep</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

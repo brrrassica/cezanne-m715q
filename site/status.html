@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status · M715q firmware notes</title>
+<meta name="description" content="What is done, what is unverified, and what is blocked.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a class="active" href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Start here</span> <span>/</span> <span aria-current="page">Status</span></nav>
+<article class="prose">
+<h1 id="project-status">Project status</h1>
+<p>Snapshot: 2026-12-14. This file is the single place that answers "where are we?" Update it whenever a workstream changes state.</p>
+<p><strong>One-line status:</strong> the firmware has been mapped and several transplant images have been built and statically validated, but <strong>nothing has been boot-tested yet</strong> — the test mule is not available. The power-cap work is researched and scaffolded, not enforced.</p>
+<h2 id="workstreams">Workstreams</h2>
+<table>
+<thead>
+<tr>
+<th>Workstream</th>
+<th>State</th>
+<th>Evidence / notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Firmware archaeology / map</td>
+<td><strong>Done</strong></td>
+<td><code>docs/firmware-map.md</code>: full 16 MiB layout, PSP/BIOS directories, microcode, key modules</td>
+</tr>
+<tr>
+<td>CPU-support gating analysis</td>
+<td><strong>Done</strong></td>
+<td><code>docs/modding-plan.md</code> §4: no Lenovo CPU blacklist; the gate is AGESA + microcode + PSP</td>
+</tr>
+<tr>
+<td>Headless-POST analysis</td>
+<td><strong>In progress</strong></td>
+<td>Halt points located by inspection; the actual hang is an unproven hypothesis until the mule with serial/beeps</td>
+</tr>
+<tr>
+<td>AGESA transplant (Layer A)</td>
+<td><strong>Built, unverified</strong></td>
+<td><code>v1</code>–<code>v3</code>; full rebuild in <code>v3</code> (<code>docs/transplant-log.md</code>)</td>
+</tr>
+<tr>
+<td><code>$BL2</code> microcode/APCB</td>
+<td><strong>Built, unverified</strong></td>
+<td><code>v4</code>–<code>v6</code>; pspTool-valid checksums, microcode matches the donor</td>
+</tr>
+<tr>
+<td>SPI-lock removal</td>
+<td><strong>Not started in images</strong></td>
+<td>Plan and GUIDs in <code>docs/hardware-bringup.md</code> §3b; no built image strips it yet</td>
+</tr>
+<tr>
+<td>Power cap — firmware</td>
+<td><strong>Researched, not enforced</strong></td>
+<td><code>docs/power-limit.md</code>, <code>docs/ctdp.md</code>, <code>docs/eco-mode.md</code>; driver scaffold in <code>v7</code> is a no-op</td>
+</tr>
+<tr>
+<td>Power cap — runtime</td>
+<td><strong>Done and tested</strong></td>
+<td><code>tools/power-cap.sh</code> + <code>tools/tests/test-power-cap.sh</code> (4/4 pass)</td>
+</tr>
+<tr>
+<td>Subsystem mapping (power, SIO, memory)</td>
+<td><strong>Gen-2 done; Gen-1 blocked</strong></td>
+<td><code>docs/power-delivery.md</code>, <code>docs/superio.md</code>, <code>docs/memory-training.md</code>; comparison tools ready, need the mule image</td>
+</tr>
+<tr>
+<td>Hardware bring-up</td>
+<td><strong>Blocked</strong></td>
+<td>Mule hardware pending; the working daily M715q is not modded</td>
+</tr>
+</tbody>
+</table>
+<h2 id="image-matrix">Image matrix</h2>
+<p>All images are 16 MiB, live in <code>roms/</code>, and match <code>roms/SHA256SUMS</code> (verified with <code>sha256sum -c</code>). <strong>None has been booted.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Image</th>
+<th>What it changes</th>
+<th>Static verification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>v1</code></td>
+<td>One PEI module: <code>AmdNbioGfxRVPei</code></td>
+<td>one diff region; transplanted TE hash equals the donor's</td>
+</tr>
+<tr>
+<td><code>v2</code></td>
+<td>One DXE module: <code>AmdSocAm4RvDxe</code></td>
+<td>PE32 hash equals the donor's</td>
+</tr>
+<tr>
+<td><code>v3</code></td>
+<td>Full AGESA rebuild: 33 PEI + 57 DXE modules replaced, 9 inserted, 14 obsolete removed</td>
+<td>strict FV walk, no duplicate GUIDs, 62/62 DXE and 37/37 PEI donor hashes match</td>
+</tr>
+<tr>
+<td><code>v4</code></td>
+<td><code>$BL2</code>: Cezanne + Matisse microcode added</td>
+<td>pspTool checksum valid; payloads byte-identical to the donor</td>
+</tr>
+<tr>
+<td><code>v5</code></td>
+<td><code>v4</code> + donor <code>APCB_COPY</code></td>
+<td>pspTool valid; APCB topology is a guess</td>
+</tr>
+<tr>
+<td><code>v6</code></td>
+<td><code>v4</code> + donor <code>APCB</code> and <code>APCB_COPY</code></td>
+<td>pspTool valid; APCB topology is a guess</td>
+</tr>
+<tr>
+<td><code>v7</code></td>
+<td><code>v4</code> + no-op <code>smu-power-cap</code> DXE driver</td>
+<td>440 DXE files vs 439; 439 shared files byte-identical to <code>v4</code>; depex and PE32 checked</td>
+</tr>
+</tbody>
+</table>
+<p>Hashes are in <code>roms/SHA256SUMS</code>; per-image details and lessons are in <code>docs/transplant-log.md</code>.</p>
+<h2 id="blockers">Blockers</h2>
+<ol type="1">
+<li><strong>No test mule.</strong> Runtime questions (which <code>CbsSetupDxe*</code> is active, whether the NBIO/CBS page is reachable, actual wall power, whether any image POSTs) cannot be answered without it.</li>
+<li><strong>No recovered <code>SetPptLimit</code> SMU message ID.</strong> A wrong ID can hang the SMU, so the driver stays a no-op until it is validated on hardware.</li>
+<li><strong>MSR <code>0xC0010061</code> P-state limits are read-only</strong> (error-on-write), so that ID-free fallback is dead.</li>
+<li><strong>PSP signature risk.</strong> Swapping ABL/SMU blobs (Layer B) may fail PSP verification if the Lenovo and donor OEM keys differ.</li>
+</ol>
+<h2 id="next-actions">Next actions</h2>
+<p>In order:</p>
+<ol type="1">
+<li>On the mule: dump stock via clip, verify with <code>tools/rom-check.py</code> and against the official capsule (<code>tools/fvmap.py</code>).</li>
+<li>Flash a rescue-CPU-safe image (Bristol Ridge A8-9600 first) to prove the image is structurally bootable, then the 3600 headless.</li>
+<li>Wire the optional serial header and capture evidence; test beep/NIC/USB signals from <code>docs/hardware-bringup.md</code> §4.</li>
+<li>Check which <code>CbsSetupDxe*</code> runs and whether the NBIO Common Options page is reachable (<code>docs/ctdp.md</code>).</li>
+<li>Measure wall power with a meter; decide whether cTDP in setup is enough or whether a firmware default/image change is needed.</li>
+<li>Only then attempt Layer B (ABL/SMU) and an enforced power cap.</li>
+</ol>
+<h2 id="acceptance-criteria">Acceptance criteria</h2>
+<p>The project is "done" for a given CPU when:</p>
+<ul class="task-list">
+<li><label><input type="checkbox" />the mule POSTs with that CPU and reaches an OS;</label></li>
+<li><label><input type="checkbox" />it boots headless (3600) with a usable fallback console signal;</label></li>
+<li><label><input type="checkbox" />the system stays inside the 35 W target (measured at the wall) under a sustained load;</label></li>
+<li><label><input type="checkbox" />the image can be re-flashed in-OS (<code>AmdSpiRomProtect</code> removed), with a pristine dump available for recovery;</label></li>
+<li><label><input type="checkbox" />the working daily M715q is untouched throughout.</label></li>
+</ul>
+<h2 id="what-is-proven-vs-assumed">What is proven vs assumed</h2>
+<p><strong>Proven (from the actual images):</strong> the firmware map; the absence of a CPU blacklist; the presence of cTDP/PPT/TDC/EDC CBS knobs and their form path; the SPI lock behaviour on the live unit; the structural validity and hashes of <code>v1</code>–<code>v7</code>; the <code>power-cap.sh</code> dispatch.</p>
+<p><strong>Assumed / unproven:</strong> that a mixed-AGESA image boots; that the donor graphics modules fix headless POST; that APCB from the ASRock donor trains memory on the M715q; that cTDP will accept a 35 W setting; that a firmware power cap is enforceable without signed SMU changes. These are exactly what the mule is for.</p>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="overview.html"><span class="related-title">Overview</span><span class="related-sum">What this project is, what it targets, and what it does not.</span></a>
+<a class="related-card" href="compatibility.html"><span class="related-title">Hardware &amp; compatibility</span><span class="related-sum">Machine types, preparing a mule, flashing, and power targets.</span></a>
+<a class="related-card" href="recovery.html"><span class="related-title">Recovery</span><span class="related-sum">Diagnose a brick and recover the SPI flash externally.</span></a>
+<a class="related-card" href="build-history.html"><span class="related-title">Build history</span><span class="related-sum">Every built image v1-v7 and what it changed.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="overview.html"><span>Previous</span>Overview</a><a class="next" href="compatibility.html"><span>Next</span>Hardware &amp; compatibility</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#workstreams">Workstreams</a></li>
+<li class="lvl2"><a href="#image-matrix">Image matrix</a></li>
+<li class="lvl2"><a href="#blockers">Blockers</a></li>
+<li class="lvl2"><a href="#next-actions">Next actions</a></li>
+<li class="lvl2"><a href="#acceptance-criteria">Acceptance criteria</a></li>
+<li class="lvl2"><a href="#what-is-proven-vs-assumed">What is proven vs assumed</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build history · M715q firmware notes</title>
+<meta name="description" content="Every built image v1-v7 and what it changed.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a class="active" href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>The project</span> <span>/</span> <span aria-current="page">Build history</span></nav>
+<article class="prose">
+<h1 id="agesa-transplant-build-log">AGESA transplant build log</h1>
+<p>Working images live in <code>build/</code> (gitignored). Base is always the verified stock dump <code>donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom</code> (<code>783238853b7b7378ef6b5480caeba9cd6df2015e198e4d024fda332343ad40df</code>). Donor tree: <code>/tmp/opencode/donor-map/AB35HDV10.50.dump</code> (regenerate with <code>uefiextract</code> on <code>donors/asrock-ab350m-hdv-10.50/AB35HDV10.50</code>).</p>
+<blockquote>
+<p><strong>Base-image note:</strong> the images below were built from the consensus <em>dump</em>, which carries this unit's NVRAM/APOB. The donor README (<code>donors/dumps/m715q-10vh-2400ge/README.md</code>) recommends the official capsule <code>IMAGEM1X.rom</code> as the modding base because it has clean factory NVRAM. The two differ only in per-machine regions (verified with <code>tools/fvmap.py</code>), so the transplant results are not invalidated, but new images should follow the capsule guidance unless a test specifically needs the dump's NVRAM state.</p>
+</blockquote>
+<h2 id="tooling">Tooling</h2>
+<ul>
+<li><code>tools/ffs-replace.py</code> — replaces one FFS file inside an FV, keeping the slot size, padding with 0xFF, recomputing EDK2 header/data checksums. Works both on the uncompressed PEI volume at <code>0xD00000</code> and inside the nested LZMA-compressed DXE volume (decompress → patch → recompress → pad back to the original section size; first used for <code>v2</code>).</li>
+<li><code>tools/transplant.py</code> drives the full PEI + DXE rebuild (<code>v3</code>); <code>tools/bl2-patch.py</code> handles <code>$BL2</code> (<code>v4</code>–<code>v6</code>); <code>tools/inject-driver.py</code> adds the power-cap scaffold (<code>v7</code>). See <code>docs/tools.md</code>.</li>
+</ul>
+<h2 id="v0">v0</h2>
+<p><code>build/m715q-agesa-transplant-v0.rom</code> = stock dump.</p>
+<h2 id="v1">v1</h2>
+<p><code>build/m715q-agesa-transplant-v1.rom</code> sha256 <code>5427301d3213bc05ef222b28b889e3f6a4af10513e4396827d82e8c2aef9522d</code></p>
+<ul>
+<li>First transplant: <code>AmdNbioGfxRVPei</code> (<code>D0FF5E04-1D07-491D-970E-E220A3B79611</code>) in the PEI FV @0xD00000, Lenovo 0x609E → donor TE image (donor body 0x4568 padded to 0x6086).</li>
+<li>Diff vs v0: exactly one region, <code>0xDA4C7E–0xDAACA6</code> (the dependency section is byte-identical; the TE/UI/version sections change).</li>
+<li>Verified: UEFIExtract parses the new image, the module is still named <code>AmdNbioGfxRVPei</code>, and its TE section sha256 equals the donor's (<code>56c9b62f38f144fc54da05f35ee0f4381103cfa28cb35917d582b6a9b36d9b47</code>).</li>
+<li><strong>Not boot-tested.</strong> This is a dissection/transplant exercise; a mixed-AGESA image is expected to be unbootable until the full module set (CCX, NBIO, memory, APCB, microcode) is consistent.</li>
+</ul>
+<h2 id="v2">v2</h2>
+<p><code>roms/m715q-agesa-transplant-v2.rom</code> sha256 <code>c5b3512c00c67f52d1dd2f96533974090d71a367665fa362cd1e7851e8ff85da</code></p>
+<ul>
+<li>First replacement inside the nested LZMA DXE volume: <code>AmdSocAm4RvDxe</code> (<code>90A06ED8-…</code>), done with <code>tools/ffs-replace.py</code>'s nested path (decompress → patch FV → recompress → 0xFF-pad to the old section size).</li>
+<li>Verified: the module's PE32 sha256 equals the donor's (<code>88f538705a225eef0fa0889bb861d7039949f947c251639e3e53bdfb7856a214</code>).</li>
+</ul>
+<h2 id="v3">v3</h2>
+<p><code>roms/m715q-agesa-transplant-v3.rom</code> sha256 <code>e071fe2d71f4559775d52d11e6f78bd5a35c30c003f229f10bb6a9f1409a9ea1</code></p>
+<ul>
+<li>Full AGESA-volume rebuild (<code>tools/transplant.py</code>):
+<ul>
+<li>PEI FV: 33 modules replaced, 4 inserted (<code>AmdSocAm4CznPei</code>, <code>AmdSocAm4MtsPei</code>, <code>AmdCcxZen3CznPei</code>, <code>AmdCcxZen3Pei</code>).</li>
+<li>nested DXE FV: 57 replaced, 5 inserted (<code>AmdSocAm4CznDxe</code>, <code>AmdSocAm4MtsDxe</code>, <code>AmdCcxZen3CznDxe</code>, <code>AmdCcxZen3Dxe</code>, <code>AmdCcxZen3Smm</code>).</li>
+<li>14 obsolete Lenovo-only modules removed to make room (Carrizo <code>Cz</code>, <code>Xv</code>, Zen1 PSP <code>V1</code>, <code>Unb</code>, …): the DXE FV was 99.98% full.</li>
+<li>PEI trailing pad shrunk from the front; the PSP/fTPM NV bytes at <code>0xFFE000…</code> stay at the same absolute addresses (verified).</li>
+<li>LZMA section <code>0x30853C → 0x302724</code>; the enclosing FFS shrank and the following files moved back, so no outer-FV growth was needed.</li>
+</ul></li>
+<li>Verified: every donor-named module that is present has a TE/PE32 hash matching the donor (62/62 in DXE, 37/37 in PEI except <code>AmdMemAm4ZpPei</code>, whose Lenovo GUID maps to a differently-named donor module and was therefore not replaced); no duplicate FFS GUIDs; strict structural walk of both FVs (<code>tools/fv-validate.py</code>).</li>
+<li>Note: <code>uefiextract</code>'s nested-volume extraction is flaky in this build (identical images sometimes yield the nested tree, sometimes not), so v3 was validated by decompressing the LZMA section ourselves and parsing it directly.</li>
+</ul>
+<h2 id="v4--v5--v6-bl2">v4 / v5 / v6 ($BL2)</h2>
+<p><code>tools/bl2-patch.py</code> rewrites the primary <code>$BL2</code> BIOS directory at <code>0x478000</code> (the second copy at <code>0x5e7000</code> is left untouched) and recomputes its fletcher32 checksum (pspTool verifies it). All three are verified by pspTool with valid checksums; microcode payloads are byte-identical to the donor's.</p>
+<table>
+<thead>
+<tr>
+<th>Image</th>
+<th>sha256</th>
+<th>APCB policy</th>
+<th>Added microcode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>v4</td>
+<td><code>7db5cb14…</code></td>
+<td>untouched</td>
+<td>Cezanne 0xA500014, Matisse 0x8701035 (reuses Zen1 slot 8)</td>
+</tr>
+<tr>
+<td>v5</td>
+<td><code>c8671f68…</code></td>
+<td>APCB_COPY inst0/1 ← donor</td>
+<td>Cezanne 0xA500014, Matisse 0x8701035</td>
+</tr>
+<tr>
+<td>v6</td>
+<td><code>161f85e5…</code></td>
+<td>APCB_COPY + APCB inst0 ← donor</td>
+<td>Cezanne 0xA500014, Matisse 0x8701035</td>
+</tr>
+</tbody>
+</table>
+<p>APCB caveat: the donor is an ASRock AB350M-HDV; its APCB encodes that board's DRAM topology. v5/v6 are experiments, not expected to train memory correctly on the M715q. v4 keeps Lenovo APCB and only adds CPU-family microcode.</p>
+<h2 id="v7-no-op-driver-scaffold-not-a-power-cap">v7 (no-op driver scaffold, not a power cap)</h2>
+<p><code>roms/m715q-agesa-transplant-v7.rom</code> sha256 <code>16d8d22ec0b23eb21a080ecc998da03230e6f6eb460919c47d59ef86707566c4</code></p>
+<p>Requested: <code>v4</code> plus a hard 35 W power cap. What exists is <code>v4</code> plus <code>drivers/smu-power-cap</code>, which locates the SmuServices protocol and then does nothing (<code>SMU_PPT_MSG_ID = 0</code>). A real cap was not built: the firmware has no stored power-limit value to patch, the SMU firmware that enforces limits is signature-protected, and a guessed message ID could hang the SMU. Flashing <code>v7</code> only tests the injection/LZMA-growth pipeline. See <code>docs/power-limit.md</code> for the evidence and for the runtime cap (<code>tools/power-cap.sh</code>).</p>
+<h2 id="lessons">Lessons</h2>
+<ul>
+<li>FFS sections must be 4-byte aligned; the donor dependency section is 0x5E raw, so 2 pad bytes are needed before the next section, otherwise UEFITool silently drops the UI/version sections and the module loses its name.</li>
+<li>FV file walk must skip all-FF pad files instead of stopping at them.</li>
+<li>A decompressed UEFI LZMA payload is the <em>whole</em> section content (raw section + volume-image section + FV), not just the FV; recompressing only the FV produces a stream UEFITool rejects.</li>
+<li><code>$BL2</code> entries are 0x18 bytes: type u8, region u8, flags u16 (instance = bits 4–7, subprogram = bits 8–10), size u32, offset u32 (0xFF000000-based), rsv0 u32, destination u64.</li>
+</ul>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
+<a class="related-card" href="porting.html"><span class="related-title">Porting strategy</span><span class="related-sum">How the firmware is ported, step by step, and how failures look.</span></a>
+<a class="related-card" href="status.html"><span class="related-title">Status</span><span class="related-sum">What is done, what is unverified, and what is blocked.</span></a>
+<a class="related-card" href="tools.html"><span class="related-title">Tools</span><span class="related-sum">Every script and driver: usage, inputs, outputs and caveats.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="modding-plan.html"><span>Previous</span>Modding plan</a><a class="next" href="tools.html"><span>Next</span>Tools</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#tooling">Tooling</a></li>
+<li class="lvl2"><a href="#v0">v0</a></li>
+<li class="lvl2"><a href="#v1">v1</a></li>
+<li class="lvl2"><a href="#v2">v2</a></li>
+<li class="lvl2"><a href="#v3">v3</a></li>
+<li class="lvl2"><a href="#v4--v5--v6-bl2">v4 / v5 / v6 ($BL2)</a></li>
+<li class="lvl2"><a href="#v7-no-op-driver-scaffold-not-a-power-cap">v7 (no-op driver scaffold, not a power cap)</a></li>
+<li class="lvl2"><a href="#lessons">Lessons</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

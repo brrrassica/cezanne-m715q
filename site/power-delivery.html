@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Power delivery · M715q firmware notes</title>
+<meta name="description" content="CPU/SoC VRM, DLDOs, DRAM rails and board sequencing in firmware.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a class="active" href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Advanced: firmware internals</span> <span>/</span> <span aria-current="page">Power delivery</span></nav>
+<article class="prose">
+<h1 id="power-delivery-in-the-m715q-firmware">Power delivery in the M715q firmware</h1>
+<p>Where the UEFI image controls CPU/SoC/DRAM/chipset power, and how to compare that between two M715q images (e.g. the Gen-2 reference and an older Gen-1 mule).</p>
+<p>This is about <strong>what the firmware configures</strong>. It cannot by itself prove how many VRM phases a board has, which controller is populated, or what LDOs exist physically - for that you inspect the board. It <em>can</em> show whether two images target the same rails, the same voltage IDs, and the same board-power sequencing.</p>
+<p>Source for the module table: the Gen-2 reference dump <code>donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom</code> (M1XKT41A, Type 10VH). Offsets are in the UEFIExtract tree's <code>info.txt</code>: for DXE modules they are relative to the nested LZMA DXE volume, for PEI modules relative to the PEI FV at <code>0xD00000</code>.</p>
+<h2 id="the-layers">The layers</h2>
+<p>Power delivery is split across several firmware layers, and it helps to keep them apart:</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>What it does</th>
+<th>Where in the image</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>CPU core / SoC VRM</strong></td>
+<td>Sets VID codes over SVI2 (SVI3 on newer SoCs) to the board's CPU/SoC VRM controllers; current/power limits</td>
+<td><code>AmdNbioSmuV9Dxe</code> (family 15h), <code>AmdNbioSmuV10Dxe</code> (Zen)</td>
+</tr>
+<tr>
+<td><strong>Integrated LDOs (DLDO)</strong></td>
+<td>Core/GFX low-dropout regulators inside the APU: bypass and PSM margin</td>
+<td>same SMU modules</td>
+</tr>
+<tr>
+<td><strong>DRAM rails</strong></td>
+<td><code>VDDIO</code> (DRAM), <code>VDDP</code> (DDR PHY), <code>VTT</code> (termination): program and restore</td>
+<td><code>AmdMemCzPei</code>, <code>AmdMemS3CzDxe</code>, <code>AmdPbsSetupDxe</code></td>
+</tr>
+<tr>
+<td><strong>Board / chipset sequencing</strong></td>
+<td>VRM enables, power-good, S5/S3 rails, GPIO power sequence</td>
+<td>Lenovo CPM modules (<code>AmdCpm*</code>), FCH modules (<code>Fch*</code>, <code>SbSoc*</code>)</td>
+</tr>
+<tr>
+<td><strong>Runtime knobs</strong></td>
+<td>ACPI/SMI methods to change VID/VDDP/VTT at runtime</td>
+<td>AOD SSDT <code>8E1C914F-…</code>, ACPI table <code>7FD41B4B-…</code></td>
+</tr>
+<tr>
+<td><strong>User setup</strong></td>
+<td>Pstate VID, CLDO_VDDP, PPT/TDC/EDC, memory/VTT trims</td>
+<td><code>CbsSetupDxeRV/ZP</code>, <code>AmdPbsSetupDxe</code></td>
+</tr>
+<tr>
+<td><strong>Thermal</strong></td>
+<td>Fan curves and PWM, which protect the delivery network</td>
+<td><code>FanPolicyDxe</code>, CBS fan options</td>
+</tr>
+</tbody>
+</table>
+<h2 id="gen-2-module-inventory-evidence-strings">Gen-2 module inventory (evidence strings)</h2>
+<table>
+<thead>
+<tr>
+<th>Domain / rail</th>
+<th>Module</th>
+<th>File GUID</th>
+<th>Tree offset</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CPU+SoC VRM, current limits (Zen)</td>
+<td><code>AmdNbioSmuV10Dxe</code></td>
+<td><code>6F960C35-FFED-4778-99A1-4D998CE519B9</code></td>
+<td><code>0x176E78</code> (DXE)</td>
+<td><code>VRM_MAXIMUM_CURRENT_LIMIT</code>, <code>VRM_CURRENT_LIMIT</code>, <code>VddcrVddVoltageMargin</code>, <code>VddcrSocVoltageMargin</code>, <code>Telemetry_VddcrVdd…</code></td>
+</tr>
+<tr>
+<td>CPU VRM, DLDO (family 15h)</td>
+<td><code>AmdNbioSmuV9Dxe</code></td>
+<td><code>5AD83885-8955-499B-8E9A-EBC24B6E76B1</code></td>
+<td><code>0x16A8C8</code> (DXE)</td>
+<td><code>ForceVddcrCpuVidEn</code>, <code>ForceVddcrCpuVid</code>, <code>DldoBypass</code>, <code>DldoPsmMargin</code>, <code>Telemetry_VddcrCpu…</code></td>
+</tr>
+<tr>
+<td>Integrated core/GFX LDOs</td>
+<td><code>AmdNbioSmuV10Dxe</code></td>
+<td>same</td>
+<td><code>0x176E78</code></td>
+<td><code>CoreDldoBypass</code>, <code>GfxDldoBypass</code>, <code>CoreDldoPsmMargin</code>, <code>GfxDldoPsmMargin</code></td>
+</tr>
+<tr>
+<td>DRAM <code>VDDIO</code>/<code>VDDP</code></td>
+<td><code>AmdMemCzPei</code></td>
+<td><code>6E67A6B5-84EF-4F26-902F-E508D8F3F1AF</code></td>
+<td><code>0x53580</code> (PEI)</td>
+<td><code>AmdMemoryVddpVddr.Voltage</code>, <code>VDDIO = 1.%dV</code>, <code>VDDP = %s</code>, <code>Determine VDDIO</code></td>
+</tr>
+<tr>
+<td>DRAM <code>VDDIO</code> on S3 resume</td>
+<td><code>AmdMemS3CzDxe</code></td>
+<td><code>E41BE5F9-EC41-454E-B125-A50EE117CA02</code></td>
+<td><code>0xF4EF8</code> (DXE)</td>
+<td><code>VDDIO = 1.%dV</code>, <code>Warning: Initial Value for VDDIO has been changed.</code></td>
+</tr>
+<tr>
+<td><code>VDDIO</code>/<code>VTT</code>/<code>VDDP</code> trims</td>
+<td><code>AmdPbsSetupDxe</code></td>
+<td><code>BBB77CB9-762D-436C-AC40-8EE4901C3446</code></td>
+<td><code>0x1F4210</code> (DXE)</td>
+<td><code>Adjust MEM VDDIO</code>, <code>Adjust VTT MEM</code>, <code>Adjust APU VDDP</code>, <code>Adjust VRM SVI2 - VDDCR_CPU</code></td>
+</tr>
+<tr>
+<td>Pstate VID, CLDO_VDDP, TDC/EDC</td>
+<td><code>CbsSetupDxeRV</code></td>
+<td><code>3E7788CA-2BFC-4FCE-8122-5176CA492D9F</code></td>
+<td><code>0x1D8EC0</code> (DXE)</td>
+<td>42 power strings: <code>Pstate0…7 VID</code>, <code>CLDO_VDDP voltage</code>, <code>VDDCR_CPU TDC Limit</code>, <code>VDDCR_SOC EDC Limit</code>, <code>GFX Core voltage</code></td>
+</tr>
+<tr>
+<td>same, Zeppelin build</td>
+<td><code>CbsSetupDxeZP</code></td>
+<td><code>A5E369C8-ABF9-4B43-B212-FF1BFD35666D</code></td>
+<td><code>0x1BCD50</code> (DXE)</td>
+<td>28 power strings (CLDO_VDDP, Pstate VID, PWM)</td>
+</tr>
+<tr>
+<td>PCIe/GFX/NB voltage and VID</td>
+<td><code>AmdNbioBaseCZDxe</code></td>
+<td><code>F81B1762-B783-4E64-AAE3-BE61B5A9039F</code></td>
+<td><code>0x124888</code> (DXE)</td>
+<td><code>PcieSetVoltageCZ</code>, <code>VddNbVid</code>, <code>SCLK/GNB VID</code>, <code>GFX VID</code></td>
+</tr>
+<tr>
+<td>Runtime <code>CLDO_VDDP</code>, <code>SOC VID</code>, <code>VTT</code></td>
+<td>AOD SSDT</td>
+<td><code>8E1C914F-82F6-4AD6-BAE2-C1A33B19B9B1</code></td>
+<td><code>0x7EAC40</code> (DXE)</td>
+<td><code>Set CLDO_VDDP</code>, <code>Set SOC VID</code>, <code>SVID</code>, <code>MVTTp</code></td>
+</tr>
+<tr>
+<td>Voltage-ID ACPI fields</td>
+<td>freeform ACPI table</td>
+<td><code>7FD41B4B-42AE-47BA-BA77-87D3BD829E86</code></td>
+<td><code>0x7C0C38</code> (DXE)</td>
+<td><code>RVID</code>, <code>DVID</code>, <code>SVID</code></td>
+</tr>
+<tr>
+<td>Board power sequence / GPIO</td>
+<td><code>AmdCpmOemRvInitPeim</code></td>
+<td><code>4DF17188-F320-4715-82DA-A05DEF51F1D8</code></td>
+<td><code>0x157AF0</code> (PEI)</td>
+<td>table-driven; few strings</td>
+</tr>
+<tr>
+<td>Board power / SMU glue</td>
+<td><code>AmdCpmSocAm4RvPei</code></td>
+<td><code>EF351864-16F3-4A2F-B57D-3B9B785A6248</code></td>
+<td><code>0x154000</code> (PEI)</td>
+<td>table-driven</td>
+</tr>
+<tr>
+<td>Board power / GPIO (DXE)</td>
+<td><code>AmdCpmSocAm4RvDxe</code></td>
+<td><code>18EBDB3E-95C2-4725-AB63-74B478C475DE</code></td>
+<td><code>0x1F3830</code> (DXE)</td>
+<td>table-driven</td>
+</tr>
+<tr>
+<td>GPIO init (power enables/PG)</td>
+<td><code>AmdCpmGpioInitPeim</code></td>
+<td><code>DE3E049C-A218-4891-7469-4FC0AE853298</code></td>
+<td><code>0x1607A8</code> (PEI)</td>
+<td>GPIO tables</td>
+</tr>
+<tr>
+<td>Board SMM power hooks</td>
+<td><code>AmdCpmOemSmm</code></td>
+<td><code>B9B0F38D-1F27-4F46-9F44-42D694729882</code></td>
+<td><code>0x6F34A8</code> (DXE)</td>
+<td>SMI handlers</td>
+</tr>
+<tr>
+<td>Fan / thermal</td>
+<td><code>FanPolicyDxe</code></td>
+<td><code>FE2F54A9-017D-45C2-A82D-9822BCF14CA6</code></td>
+<td><code>0x1FE708</code> (DXE)</td>
+<td>fan policy</td>
+</tr>
+<tr>
+<td>Chipset power states / reset</td>
+<td><code>FchKernDxe</code>, <code>FchTaishanDxe</code>, <code>SbSocRavenDxe</code>, <code>PowerButton</code>, <code>PowerLossFun</code></td>
+<td>see <code>firmware-map.md</code></td>
+<td>main FV / PEI FV</td>
+<td>S3/S5 save, power button, power-loss handling</td>
+</tr>
+</tbody>
+</table>
+<p>Notes:</p>
+<ul>
+<li><code>AmdNbioSmuV9Dxe</code> is the family-15h (Bristol Ridge) path; <code>V10</code> is the Zen path. Which one runs depends on the installed CPU, not on the board.</li>
+<li>The Lenovo image has <strong>no AOD setup UI</strong> (<code>docs/eco-mode.md</code>), so the runtime VDDG/VDDIO/VDDP/VTT knobs that an ASRock board exposes are absent; Lenovo exposes the CBS/PBS subset instead.</li>
+<li>The board-specific CPM modules contain mostly compiled tables, so absence of a rail name in their strings does not mean they do not touch it.</li>
+</ul>
+<h2 id="what-this-proves-and-does-not-prove">What this proves and does not prove</h2>
+<p>It proves which rails and controls the firmware knows about, and lets you detect if two images program a different rail set, different voltage IDs, or different board sequencing.</p>
+<p>It does <strong>not</strong> prove the physical circuit. Phase count, VRM controller part numbers, inductor/capacitor population and LDO placement are board facts. Two images can differ in firmware because they target different <strong>CPU families</strong> (family 15h vs Zen) while the board hardware is identical - that is the expected trap here: the same PCB <code>3130</code> shipped with both Bristol Ridge and Raven Ridge, so a firmware difference may reflect the CPU, not a different power design.</p>
+<h2 id="comparing-with-the-older-mule-uefi">Comparing with the older mule UEFI</h2>
+<p>Prerequisite: the mule's UEFI image. It is not in this repo and not on this machine (searched), so the comparison is pending until the Gen-1 dump is available.</p>
+<p>Procedure once you have it:</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># extract both images</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uefiextract</span> donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom all</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uefiextract</span> /path/to/mule.rom all</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="co"># compare power-delivery modules and strings</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/power-compare.py <span class="dt">\</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>  donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom.dump <span class="dt">\</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>  /path/to/mule.rom.dump</span></code></pre></div>
+<p>How to read the report (<code>=</code>, <code>~</code>, <code>+</code>, <code>-</code> are per module name + GUID):</p>
+<ul>
+<li>A <strong>different</strong> rail set (<code>VDDCR</code>, <code>VDDIO</code>, <code>VDDP</code>, <code>VTT</code>, <code>SVI</code>, <code>LDO</code>) is meaningful: it suggests the images configure different regulators.</li>
+<li>A module that exists only on one side may be a <strong>CPU-family</strong> difference (<code>SmuV9</code> vs <code>SmuV10</code>, <code>MemCz</code> vs <code>MemAm4</code>) rather than a board difference.</li>
+<li>Setup-only strings (<code>Adjust …</code>, <code>Pstate VID</code>) differ with the menu build, not necessarily with the hardware.</li>
+</ul>
+<p>For a physical answer, also compare the boards directly: VRM controller markings, phase counts, LDO/inductor population, and the power connector. The two body tags already show the same 20 V × 3.25 A (65 W) input.</p>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="power-limits.html"><code>power-limit.md</code></a> - capping power at runtime or in firmware.</li>
+<li><a href="ctdp.html"><code>ctdp.md</code></a> - the cTDP/PPT/TDC/EDC CBS questions.</li>
+<li><a href="eco-mode.html"><code>eco-mode.md</code></a> - the AOD Eco Mode preset.</li>
+<li><a href="firmware-map.html"><code>firmware-map.md</code></a> - full image layout.</li>
+<li><a href="tools.html"><code>tools.md</code></a> - <code>power-compare.py</code> and the other tools.</li>
+</ul>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="firmware-map.html"><span class="related-title">Firmware map</span><span class="related-sum">The full 16 MiB layout: FVs, PSP/BIOS directories, microcode, NVAR.</span></a>
+<a class="related-card" href="superio.html"><span class="related-title">Super I/O</span><span class="related-sum">The IT8738 LPC Super I/O and its ACPI index/data access.</span></a>
+<a class="related-card" href="memory-training.html"><span class="related-title">Memory training</span><span class="related-sum">The DRAM init and PMU training pipeline, from SPD to APOB.</span></a>
+<a class="related-card" href="power-limits.html"><span class="related-title">Power limits</span><span class="related-sum">What the firmware can and cannot cap, and the runtime cap.</span></a>
+<a class="related-card" href="ctdp.html"><span class="related-title">cTDP &amp; CBS limits</span><span class="related-sum">cTDP and the PPT/TDC/EDC knobs in the Lenovo image.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="firmware-map.html"><span>Previous</span>Firmware map</a><a class="next" href="superio.html"><span>Next</span>Super I/O</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#the-layers">The layers</a></li>
+<li class="lvl2"><a href="#gen-2-module-inventory-evidence-strings">Gen-2 module inventory (evidence strings)</a></li>
+<li class="lvl2"><a href="#what-this-proves-and-does-not-prove">What this proves and does not prove</a></li>
+<li class="lvl2"><a href="#comparing-with-the-older-mule-uefi">Comparing with the older mule UEFI</a></li>
+<li class="lvl2"><a href="#related">Related</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

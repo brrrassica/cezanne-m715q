@@ -17,6 +17,7 @@ and `tools/tests/test-power-cap.sh` are executable.
 | `module-compare.py` | Compare AGESA/CBS module inventories between two UEFIExtract trees | no |
 | `power-compare.py` | Compare power-delivery modules and voltage-rail strings between two trees | no |
 | `sio-mem-compare.py` | Compare Super I/O and memory-training modules, strings, body hashes and ITE access signatures | no |
+| `build-site.py` | Build the static GitHub Pages site in `site/` from `README.md` and `docs/` | no |
 | `ffs-assemble.py` | Build a full FFS file from a UEFIExtract module tree | no |
 | `ffs-replace.py` | Replace one FFS file inside an FV, including inside LZMA DXE volumes | no |
 | `transplant.py` | Rebuild both AGESA volumes from the ASRock donor | no |
@@ -39,6 +40,7 @@ The Python tools use only the standard library (`struct`, `uuid`, `lzma`,
   reading/writing the SPI chip. See `docs/hardware-bringup.md`.
 - **ryzenadj** (Zen) or **cpupower** (family 15h) for the runtime cap.
 - **gcc** for `stream.c`.
+- **pandoc** for `build-site.py`.
 
 ## Inspecting and validating images
 
@@ -135,6 +137,29 @@ string list. Exit status is always 0.
 
 See [`superio.md`](superio.md) and [`memory-training.md`](memory-training.md)
 for how to interpret the result.
+
+## Documentation site
+
+### `build-site.py` — generate the GitHub Pages site
+
+```sh
+python3 tools/build-site.py          # write site/
+python3 tools/build-site.py --check  # fail if site/ is stale
+```
+
+Converts `README.md` and `docs/*.md` to HTML with pandoc, wraps each page in a
+shared template (sidebar, breadcrumbs, on-page table of contents), and adds a
+"Related topics" block from the page graph. It also writes the landing page,
+`assets/style.css` and `assets/app.js`. Output is static: no runtime
+dependency, no external fonts or scripts.
+
+The page order is intentional: user-facing pages first (overview, status,
+hardware, recovery), project pages next, advanced firmware deep dives last.
+Advanced pages crosslink each other. Links to files outside the site are
+rewritten to the GitHub source.
+
+`.github/workflows/pages.yml` rebuilds the site and deploys it with GitHub
+Pages on every push to `main` (Pages source must be set to "GitHub Actions").
 
 ## Building and editing images
 

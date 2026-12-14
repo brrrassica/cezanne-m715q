@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recovery · M715q firmware notes</title>
+<meta name="description" content="Diagnose a brick and recover the SPI flash externally.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a class="active" href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Start here</span> <span>/</span> <span aria-current="page">Recovery</span></nav>
+<article class="prose">
+<h1 id="brick-recovery-runbook">Brick recovery runbook</h1>
+<p>For a mule that no longer POSTs after a bad flash, or for verifying that a flash actually worked. The guiding rule: <strong>you can always recover from a software brick if you have a verified pristine dump and working external programming.</strong> Never start experiments without both.</p>
+<p>Related: dump/flash basics in <a href="compatibility.html"><code>hardware-bringup.md</code></a>, image validation in <a href="tools.html"><code>tools.md</code></a>.</p>
+<h2 id="0-before-you-need-this">0. Before you need this</h2>
+<ul>
+<li>Keep a <strong>verified pristine dump of that exact machine</strong> in three places (machine, USB stick, another PC). Verify it with <code>sha256sum</code> and <code>python3 tools/rom-check.py</code>.</li>
+<li>Keep a <strong>spare 16 MiB chip</strong> and, ideally, a soldered SOIC8 socket.</li>
+<li>Know your power brick and keep the stock one.</li>
+</ul>
+<h2 id="1-electrical-warning-the-flash-is-18-v">1. Electrical warning: the flash is 1.8 V</h2>
+<p>The M715q's SPI NOR chip is a <strong>1.8 V</strong> part (the stock unit's is an MX25U12873F). A bare CH341A drives 3.3 V (some clones 5 V) on its SPI pins; connecting it directly can damage the chip or give unreliable reads. Use a <strong>1.8 V adapter/level shifter</strong> (or a programmer with a 1.8 V mode), and confirm the chip's voltage marking before clipping. This also explains why marginal reads happen: the top region is the first to go bad.</p>
+<h2 id="2-diagnose-is-it-really-bricked">2. Diagnose: is it really bricked?</h2>
+<p>Try, in order:</p>
+<ol type="1">
+<li>Power off, unplug, wait, clear CMOS (if accessible), retry.</li>
+<li>Boot with the <strong>rescue CPU</strong> (Bristol Ridge A8-9600 or Athlon 200GE), which is supported by more image generations than the 3600/5600G.</li>
+<li>Watch serial/beeps/NIC/USB as described in <a href="compatibility.html"><code>hardware-bringup.md</code></a> §4. No serial, no beep, no NIC link, no USB = firmware is not reaching PEI; treat as bricked.</li>
+<li>If an OS still boots, you are not bricked: re-flash in-OS (only works on an image that stripped <code>AmdSpiRomProtect</code>).</li>
+</ol>
+<h2 id="3-external-recovery-works-for-every-brick">3. External recovery (works for every brick)</h2>
+<ol type="1">
+<li><strong>Unplug power</strong> and any battery. Remove the CPU? Not necessary, but the board must be unpowered.</li>
+<li>Attach the 1.8 V-capable programmer with a SOIC8 clip (or pull the socketed chip). If the clip is unreliable, desolder.</li>
+<li><strong>Read</strong> the chip and save <code>bad.rom</code> (do not erase yet):
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">flashrom</span> <span class="at">--programmer</span> ch341a_spi <span class="at">-r</span> bad.rom</span></code></pre></div>
+Confirm it is 16 MiB and not all <code>0xFF</code>/all zeros.</li>
+<li><strong>Write the pristine dump</strong> for that machine (or the official capsule if this is a bring-up image, per the documented policy):
+<div class="sourceCode" id="cb2"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">flashrom</span> <span class="at">--programmer</span> ch341a_spi <span class="at">-w</span> pristine.rom</span></code></pre></div></li>
+<li><strong>Verify by read-back</strong>, not by trusting the write:
+<div class="sourceCode" id="cb3"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">flashrom</span> <span class="at">--programmer</span> ch341a_spi <span class="at">-v</span> pristine.rom</span></code></pre></div>
+A read-back mismatch means a bad clip/contact or a failing chip; retry or replace it.</li>
+<li>Reboot with the rescue CPU first, then the target CPU.</li>
+</ol>
+<h2 id="4-if-the-chip-is-damaged">4. If the chip is damaged</h2>
+<p>Fit a new 16 MiB SOIC8 part (pin-compatible; check the voltage), program the pristine image externally, and keep the old chip as a backup. A socket makes this a 20-second swap.</p>
+<h2 id="5-do--dont">5. Do / don't</h2>
+<ul>
+<li><strong>Do</strong> flash whole 16 MiB images only.</li>
+<li><strong>Do</strong> verify every write by read-back and hash.</li>
+<li><strong>Do</strong> keep the previous working image, not just the pristine one.</li>
+<li><strong>Don't</strong> flash the top per-machine region (NVRAM/PSP NV/DMI) from another unit's dump; it can carry that unit's data or an inconsistent state.</li>
+<li><strong>Don't</strong> run a 3.3 V programmer on the 1.8 V chip.</li>
+<li><strong>Don't</strong> experiment on the working daily M715q.</li>
+<li><strong>Don't</strong> assume a failed POST means a bad flash: it may be a genuine firmware/AGESA mismatch. Re-flashing the pristine image tells you which.</li>
+</ul>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="compatibility.html"><span class="related-title">Hardware &amp; compatibility</span><span class="related-sum">Machine types, preparing a mule, flashing, and power targets.</span></a>
+<a class="related-card" href="porting.html"><span class="related-title">Porting strategy</span><span class="related-sum">How the firmware is ported, step by step, and how failures look.</span></a>
+<a class="related-card" href="status.html"><span class="related-title">Status</span><span class="related-sum">What is done, what is unverified, and what is blocked.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="compatibility.html"><span>Previous</span>Hardware &amp; compatibility</a><a class="next" href="porting.html"><span>Next</span>Porting strategy</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#0-before-you-need-this">0. Before you need this</a></li>
+<li class="lvl2"><a href="#1-electrical-warning-the-flash-is-18-v">1. Electrical warning: the flash is 1.8 V</a></li>
+<li class="lvl2"><a href="#2-diagnose-is-it-really-bricked">2. Diagnose: is it really bricked?</a></li>
+<li class="lvl2"><a href="#3-external-recovery-works-for-every-brick">3. External recovery (works for every brick)</a></li>
+<li class="lvl2"><a href="#4-if-the-chip-is-damaged">4. If the chip is damaged</a></li>
+<li class="lvl2"><a href="#5-do--dont">5. Do / don&#x27;t</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Power limits · M715q firmware notes</title>
+<meta name="description" content="What the firmware can and cannot cap, and the runtime cap.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a class="active" href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Advanced: firmware internals</span> <span>/</span> <span aria-current="page">Power limits</span></nav>
+<article class="prose">
+<h1 id="35-w-power-cap-what-is-possible-and-what-is-not">35 W power cap: what is possible and what is not</h1>
+<p>Goal: stop the mule from browning out on a 65 W brick by capping the socket to 35 W, ideally as firmware image <code>v7</code> based on <code>v4</code>.</p>
+<h2 id="what-the-firmware-actually-contains">What the firmware actually contains</h2>
+<p>Searched the stock image, <code>v4</code> and the AB350M-HDV donor (raw image plus the decompressed nested DXE volume, since the interesting strings are inside the LZMA volume):</p>
+<ul>
+<li>The CBS setup forms do expose power knobs. The string package in the <code>v4</code> nested DXE volume contains (UTF-16):
+<ul>
+<li><code>Socket PPT Limit [mW]</code></li>
+<li><code>VDD_CPU TDC Limit [mA]</code>, <code>VDD_SOC TDC Limit [mA]</code>, EDC variants</li>
+<li><code>cTDP</code>, <code>TDP Control</code>, <code>PPT Control</code></li>
+</ul></li>
+<li>No numeric power limit is stored anywhere. Searching for the natural defaults as little-endian words (<code>88000</code>, <code>65000</code>, <code>76000</code>, <code>56000</code>, <code>45000</code>, <code>35000</code>) finds <strong>zero</strong> hits in the stock image, in <code>v4</code>, and in the setup module itself. The options therefore default to "auto" (0), and the SMU derives STAPM/PPT/TDC/EDC from the CPU's fused values.</li>
+<li>The code that pushes limits to the SMU (<code>GnbSmuLoadPkgPowerParamsCZ</code>, <code>GnbSmuLoadTdcLimitParamsCZ</code>, <code>GnbSmuLoadEdcLimitParamsCZ</code>, <code>GnbSmuLoadCtdpParamsCZ</code>, …) reads a runtime config structure; it has no hard-coded wattage to patch.</li>
+<li>The SMU/PMU firmware that actually enforces the limits lives in the signed PSP chain (Layer B). Changing it invalidates the signature, so it is not a modifiable layer.</li>
+<li>The AGESA headers confirm the fields exist (<code>PLATFORM_POWER_LIMIT</code>: <code>CfgPkgPwrLimitAC/DC</code>, <code>CfgSystemConfiguration</code>, <code>CfgPlatStapmConfig</code> with <code>CfgStapmScalar/Boost/TimeConstant</code>) and are populated from build-config/APCB items (<code>BLDCFG_PPT_LIMIT_AC</code>). A scan of the SMU PEI module found no <code>0xFFFFFFFF</code> "auto" pair or wattage defaults stored inline, so they are supplied at runtime rather than compiled in.</li>
+<li>The setup defaults live in HII varstore data that the firmware builds at runtime; I could not locate an IFR <code>DEFAULT</code> opcode for the PPT question in the image. Even if a default were patched, it only takes effect after NVRAM is cleared, and it cannot be verified without the mule.</li>
+</ul>
+<h2 id="conclusion">Conclusion</h2>
+<p>A hard 35 W cap cannot be implemented as a reliable blind firmware patch in this image, and it cannot be verified without hardware. <strong>No power-capped v7 was built</strong> rather than shipping an unverifiable change that looks like a cap but may do nothing (or, worse, misconfigure the SMU). The <code>v7</code> that does exist is a no-op driver scaffold (see "v7 scaffold" below), not a cap.</p>
+<p>If the goal is protection on the bench, use the runtime cap below.</p>
+<h2 id="why-an-injected-setpptlimit-dxe-driver-is-not-a-shortcut">Why an injected <code>SetPptLimit</code> DXE driver is not a shortcut</h2>
+<p>The next idea is always "inject a tiny DXE driver that sends the SMU message at boot". Feasibility check on this image:</p>
+<ul>
+<li>The SMU code is the Carrizo/Zen-era path: the PEI volume has <code>GnbSmuLoadPkgPowerParamsCZ</code>, <code>GnbSmuLoadStapmLimitParamsCZ</code>, <code>GnbSmuLoadTdcLimitParamsCZ</code>, <code>GnbSmuLoadCtdpParamsCZ</code> (@0xD7F5xx), i.e. it already <em>loads</em> these limits from a config structure.</li>
+<li>The SMU firmware itself is in the signed PSP directory (0.19.53.0 on the secondary $PL2 chain, plus the SMU FW/FW2 entries in $PL2 and the $PL2 at 0x498000). A driver cannot change the SMU's message set.</li>
+<li>A Zen2 (Matisse) needs SMU ~46.x and Zen3 (Cezanne) ~56.x; family 15h (Bristol Ridge) uses yet another SMU interface. The message ID for <code>SetPptLimit</code> differs per generation, and sending a wrong ID to an SMU can hang the platform.</li>
+<li>The driver would also need a dependency expression so it runs <em>after</em> AGESA SMU init, and the DXE volume is nearly full.</li>
+</ul>
+<p>So a single driver "for any CPU" is not realistic, and it cannot be validated without the mule and serial access. Injecting an untested mailbox poke into a flash image is the kind of change that bricks a boot without giving any evidence it capped power.</p>
+<h3 id="what-a-driver-would-actually-hook-into">What a driver would actually hook into</h3>
+<p>There is a clean SMU services layer in the image (so a driver would not have to poke raw mailbox registers):</p>
+<ul>
+<li>PEI installs <code>gAmdNbioSmuServicesPpiGuid</code> (<code>0xD62914</code>: "gAmdNbioSmuServicesPpiGuid is installed"), with <code>InstallSmuV9Ppi</code> (family 15h, @0xD82840) and <code>InstallSmuV10Ppi</code> (Zen, @0xD855AC).</li>
+<li>DXE consumers <code>Locate SmuServices Protocol</code> (@0x140390, @0x146A88 in the nested DXE volume) and route through <code>NbioSmuServiceRequestV9/V10</code>.</li>
+</ul>
+<p>That is the right interface, but the protocol structure layout and the <code>SetPptLimit</code> service ID are not documented in the image and would have to be recovered by disassembling the V9/V10 request handlers - then validated on hardware.</p>
+<p>Disassembly progress (<code>AmdNbioSmuV10</code> DXE module, PE32+ EFI driver, <code>a334e8c1-f49f-49aa-9f82-9210205fc1fb</code>):</p>
+<ul>
+<li>The protocol GUID is <strong><code>669ED5B1-49A3-4C59-9D2D-0432AD6CDB61</code></strong> (<code>.data</code> VA 0xB198; it appears in ~48 DXE modules, i.e. it is the shared SmuServices protocol).</li>
+<li>The service request is function 0 of the protocol interface (<code>call *(%rax)</code> after <code>gBS-&gt;LocateProtocol</code>, and <code>LocateProtocol</code> is at <code>EFI_BOOT_SERVICES</code> offset 0x140 on x86-64, confirmed in the code).</li>
+<li>The handler writes SMN mailbox registers (<code>0x3B10564</code>, <code>0x3B10998</code>…) through a read/write helper; the message ID is supplied by the AGESA caller, so the ID enum is not visible in this module.</li>
+</ul>
+<p>Recovering the exact <code>SetPptLimit</code> ID needs more disassembly across the AGESA callers, and any recovered value still has to be validated on the mule (a wrong ID can hang the SMU). The driver is therefore scaffolded, not flashed.</p>
+<h2 id="v7-scaffold-built-statically-validated">v7 scaffold (built, statically validated)</h2>
+<p><code>roms/m715q-agesa-transplant-v7.rom</code> (sha256 <code>16d8d22ec0b23eb21a080ecc998da03230e6f6eb460919c47d59ef86707566c4</code>) is <code>v4</code> plus <code>drivers/smu-power-cap</code>, a fail-safe DXE driver:</p>
+<ul>
+<li>FFS <code>A72E5C10-2B7D-4E63-9D41-5F0C8B1A6E42</code>, sections DXE_DEPEX (<code>PUSH 669ED5B1-... END</code>), PE32, UI.</li>
+<li>It locates the SmuServices protocol and then does nothing: <code>SMU_PPT_MSG_ID</code> is 0 until the message ID is verified on the mule.</li>
+<li>Validation: the nested DXE FV has 440 files (v4 had 439); the only added file is the driver; all 439 shared files are byte-identical to v4; its PE32 equals the compiled binary and its depex is correct; the outer FV header checksum is valid and everything before the BIOS FV is identical to v4. (fv-validate.py still reports the same pre-existing per-file checksum errors that untouched v4 has.)</li>
+</ul>
+<p>Flashing v7 on the mule is a safe test of the injection/LZMA-growth pipeline (the driver is a no-op), not a power cap.</p>
+<h2 id="apcb-token-check">APCB token check</h2>
+<p>The donor APCB <code>TOKN</code> group was decoded with the published APCB v3 token layout (boolean/u8/u16/u32 records keyed by a 32-bit UID). Its values are memory/voltage timings - no PPT/TDP token, and no 35000/65000/88000 value. The Lenovo APCB has no <code>TOKN</code> group at all. So APCB is not a route to the power limit either.</p>
+<h2 id="p-state-limit-is-not-writable">P-state limit is not writable</h2>
+<p>The ID-free fallback (cap via MSR <code>0xC0010061</code>) does not work. Per the AMD BKDG (coreboot <code>src/include/cpu/amd/msr.h</code>, CoreFreq issue #87):</p>
+<ul>
+<li><code>PstateMaxVal</code> = bits 6:4, read-only ("Error-on-write")</li>
+<li><code>CurPstateLimit</code> = bits 2:0, read-only ("Error-on-write")</li>
+</ul>
+<p>A <code>wrmsr</code> to <code>0xC0010061</code> raises #GP, i.e. it would fault the driver at boot instead of capping the CPU. The P-state <em>definition</em> MSRs (<code>0xC0010064+i</code>) are writable with a kernel module, but rewriting P0's FID/VID is far riskier than the original problem.</p>
+<h2 id="decision-status">Decision status</h2>
+<p>The options, and where things stand:</p>
+<ol type="1">
+<li><strong>Runtime cap</strong> (<code>tools/power-cap.sh</code>) - safe and testable; use it on the bench. Re-applied after each boot.</li>
+<li><strong>Larger power adapter</strong> - removes the brownout risk entirely and is the simplest fix; no firmware work needed.</li>
+<li><strong>cTDP via the CBS setup page</strong> - the preferred firmware route (<code>docs/ctdp.md</code>): AGESA already programs the SMU from the variable, so no SMU message ID has to be recovered. Needs the mule to verify the menu is reachable and that a 35 W value is accepted.</li>
+<li><strong>Experimental DXE driver</strong> - scaffolded and statically validated (<code>v7</code>), but untested; it would stay a no-op until the mule with serial is available.</li>
+</ol>
+<p>See <a href="status.html"><code>status.md</code></a> for the current choice and blockers.</p>
+<h2 id="see-also">See also</h2>
+<ul>
+<li><a href="ctdp.html"><code>ctdp.md</code></a> - the cTDP/PPT/TDC/EDC CBS questions and their form/varstore trace in the Lenovo image.</li>
+<li><a href="eco-mode.html"><code>eco-mode.md</code></a> - how AMD's AOD Eco Mode preset programs the same PPT/TDC/EDC knobs.</li>
+<li><a href="status.html"><code>status.md</code></a> - current state and next actions.</li>
+</ul>
+<h2 id="runtime-cap-for-the-mule">Runtime cap for the mule</h2>
+<p><code>tools/power-cap.sh</code> detects the CPU family and applies the right cap:</p>
+<pre><code>sudo tools/power-cap.sh            # 35000 mW
+sudo tools/power-cap.sh 30000      # different limit
+tools/power-cap.sh --dry-run       # show what it would do</code></pre>
+<ul>
+<li><strong>Zen (family 17h/19h, e.g. 3600/5600G):</strong> <code>ryzenadj</code> sets STAPM/PPT-fast/PPT-slow to the limit - a real socket power cap.</li>
+<li><strong>Family 15h (Bristol Ridge A8-9600):</strong> there is no SMU PPT mailbox, so it derates the top P-state instead (<code>cpupower frequency-set --max 2.4GHz</code>), which is the only software lever. That reduces power but is not a calibrated wattage cap.</li>
+<li>It must be re-applied after every reboot.</li>
+<li>Dispatch logic is covered by <code>tools/tests/test-power-cap.sh</code> (no hardware needed).</li>
+</ul>
+<p>The 3600/5600G default PPT is ~88 W, so the Zen cap is what actually keeps a 65 W brick alive under load. A larger brick removes the brownout risk without derating the CPU - and is the only thing that helps the 65 W A8-9600 at full load.</p>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="ctdp.html"><span class="related-title">cTDP &amp; CBS limits</span><span class="related-sum">cTDP and the PPT/TDC/EDC knobs in the Lenovo image.</span></a>
+<a class="related-card" href="eco-mode.html"><span class="related-title">Eco Mode</span><span class="related-sum">How AMD AOD &quot;Eco Mode&quot; really works.</span></a>
+<a class="related-card" href="power-delivery.html"><span class="related-title">Power delivery</span><span class="related-sum">CPU/SoC VRM, DLDOs, DRAM rails and board sequencing in firmware.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="memory-training.html"><span>Previous</span>Memory training</a><a class="next" href="ctdp.html"><span>Next</span>cTDP &amp; CBS limits</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#what-the-firmware-actually-contains">What the firmware actually contains</a></li>
+<li class="lvl2"><a href="#conclusion">Conclusion</a></li>
+<li class="lvl2"><a href="#why-an-injected-setpptlimit-dxe-driver-is-not-a-shortcut">Why an injected SetPptLimit DXE driver is not a shortcut</a></li>
+<li class="lvl3"><a href="#what-a-driver-would-actually-hook-into">What a driver would actually hook into</a></li>
+<li class="lvl2"><a href="#v7-scaffold-built-statically-validated">v7 scaffold (built, statically validated)</a></li>
+<li class="lvl2"><a href="#apcb-token-check">APCB token check</a></li>
+<li class="lvl2"><a href="#p-state-limit-is-not-writable">P-state limit is not writable</a></li>
+<li class="lvl2"><a href="#decision-status">Decision status</a></li>
+<li class="lvl2"><a href="#see-also">See also</a></li>
+<li class="lvl2"><a href="#runtime-cap-for-the-mule">Runtime cap for the mule</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -10,6 +10,10 @@ Firmware porting project: enable **Ryzen 3000-series (Matisse, e.g. 3600)** and
 > This repo documents the plan, the tooling, and the porting work itself;
 > see `docs/status.md` for the current state and `docs/README.md` for the
 > documentation index.
+>
+> The same notes are published as a static site: `site/` is generated from
+> this file and `docs/` by `tools/build-site.py`, and
+> `.github/workflows/pages.yml` deploys it with GitHub Pages.
 
 ---
 

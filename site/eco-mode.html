@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eco Mode · M715q firmware notes</title>
+<meta name="description" content="How AMD AOD &quot;Eco Mode&quot; really works.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a class="active" href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Advanced: firmware internals</span> <span>/</span> <span aria-current="page">Eco Mode</span></nav>
+<article class="prose">
+<h1 id="amd-eco-mode---how-it-is-actually-implemented">AMD "Eco Mode" - how it is actually implemented</h1>
+<p>Research from the ASRock AB350M-HDV 10.50 image (<code>donors/asrock-ab350m-hdv-10.50/AB35HDV10.50</code>). All offsets below are into <code>.../AodSetupDxe/2 PE32 image section/body.bin</code> or the AOD ACPI SSDT unless noted.</p>
+<h2 id="short-answer">Short answer</h2>
+<p>Eco Mode is <strong>not</strong> a separate power-management engine. It is a preset in AMD's <strong>AOD</strong> ("AMD OverDrive") firmware that programs the three SMU socket limits - <strong>PPT</strong> (package power), <strong>TDC</strong> (sustained/thermal current) and <strong>EDC</strong> (peak/electrical current) - from a per-CPU-power-group table. The manual "PBO Limits" fields, cTDP and Eco Mode all end up writing the same knobs; Eco Mode is just a one-click shortcut with pre-baked values.</p>
+<h2 id="1-the-menu-and-where-the-value-is-stored">1. The menu and where the value is stored</h2>
+<p>The Setup screen is built by <code>AodSetupDxe</code> (three copies, one per AGESA family). The HII formset is</p>
+<ul>
+<li>Formset GUID <code>E39AC631-48ED-445E-9042-55B34F405843</code></li>
+<li>Form <code>AOD_PBO</code></li>
+<li>Varstore (IFR opcode <code>0x24</code> at <code>0x10765</code>): GUID <code>C05DD1C0-5EEF-ED61-4191-516014C4CC63</code>, name <strong><code>AOD_SETUP</code></strong>, size <code>0x3FC</code>.</li>
+</ul>
+<p>The question is <code>PcdVfrOneof_AodEcoMode</code>. Its compiled options (IFR one-of-option records, string id -&gt; value) are:</p>
+<pre><code>0x12ee3  &#39;Eco-Mode (65W)&#39;   value=2
+0x12f1c  &#39;Eco-Mode (45W)&#39;   value=1</code></pre>
+<p>(0 = default/off.) The neighbouring <code>PBO Limits</code> oneof encodes <code>Disable=0, Motherboard=1, Manual=2</code>, which is the same class of control.</p>
+<h2 id="2-what-the-preset-actually-sets">2. What the preset actually sets</h2>
+<p>The help text for <code>AodEcoMode</code> is literal:</p>
+<blockquote>
+<p><code>ECO Mode:65W Matisse is Group B: TDC=60A/EDC=90A/PPT=87.8W;</code> <code>45W Matisse is Group H: TDC=45A/EDC=65A/PPT=60.8W</code></p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>preset</th>
+<th>CPU group</th>
+<th>PPT</th>
+<th>TDC</th>
+<th>EDC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>65 W</td>
+<td>B</td>
+<td>87.8 W</td>
+<td>60 A</td>
+<td>90 A</td>
+</tr>
+<tr>
+<td>45 W</td>
+<td>H</td>
+<td>60.8 W</td>
+<td>45 A</td>
+<td>65 A</td>
+</tr>
+</tbody>
+</table>
+<p>Important: PPT is the power limit, TDC/EDC are current limits. The SMU enforces all three, so the power the socket can actually draw is roughly <code>min(PPT, TDC*V, EDC*V)</code> - that is why "setting TDC and EDC" also bounds PPT. Also note that the <em>65 W Eco</em> preset is an <strong>87.8 W PPT</strong> preset: Eco Mode is not TDP, and PPT is normally ~1.35x TDP.</p>
+<h2 id="3-runtime-path-acpi---smi">3. Runtime path: ACPI -&gt; SMI</h2>
+<p>The donor has an AOD ACPI SSDT (FFS <code>8E1C914F-82F6-4AD6-BAE2-C1A33B19B9B1</code>). It defines an OperationRegion <strong><code>MBVS</code></strong> (a shared memory buffer) with fields</p>
+<pre><code>ECOG ECOS PPTS TDCS EDCS SCAS DMIS GAMS GAMG NPSS NPSG COPS
+IVDG OGFV OGFX OTDC OEDC ...</code></pre>
+<p>and small AML methods that store a value into <code>MBVS.&lt;field&gt;</code> and then call <code>MBCBASMI(&lt;dword&gt;, &lt;subfunction&gt;)</code> - an APMC/PSMI SMI. For the power fields:</p>
+<pre><code>ECOS -&gt; dword 0x0010000a, SMI cmd 0x9d
+PPTS -&gt; dword 0x0010000b, SMI cmd 0x9d
+TDCS -&gt; dword 0x0010000c, SMI cmd 0x9d
+EDCS -&gt; dword 0x0010000d, SMI cmd 0x9d
+SCAS -&gt; dword 0x0010000e, SMI cmd 0x9d
+voltages (VDIO/VMTT/VMPP) -&gt; SMI cmd 0x9e</code></pre>
+<p>So an OS utility or the boot flow writes "PPT/TDC/EDC = value" into the shared buffer and traps into SMM, where <code>AodSmm*</code> (<code>AodSmmRv</code>, <code>AodSmmSsp</code>, <code>AodSmmZp</code>) applies it and persists it in the <code>AOD_SETUP</code> varstore.</p>
+<h2 id="4-boot-path">4. Boot path</h2>
+<ul>
+<li><code>AodPei</code> runs in PEI and reads the <code>AOD_SETUP</code> variable (the GUID above appears in <code>AodPei</code>'s TE image).</li>
+<li>AGESA platform code hands the limits to the SMU service modules: <code>AmdNbioSmuV9Dxe</code> (family 15h), <code>AmdNbioSmuV10Dxe</code> (Zen2, Matisse), <code>SmuV12Dxe</code>/<code>SmuV12DxeCZN</code> (Zen3/Cezanne). These write the MP1 mailbox <code>MSG 0x3B10528</code>, args <code>0x3B10998..0x3B109AC</code>, response <code>0x3B10564</code> (confirmed by disassembling the modules in the donor).</li>
+<li><code>AodDxe</code> only handles core topology; <code>AodSmm*</code> handles the runtime SMI.</li>
+</ul>
+<h2 id="5-relation-to-pbo--ctdp">5. Relation to PBO / cTDP</h2>
+<ul>
+<li><code>PBO Limits</code>: <code>Disable</code> (0) / <code>Motherboard</code> (1) / <code>Manual</code> (2). <code>Manual</code> reveals PPT Limit [W], TDC Limit [A], EDC Limit [A], SOC TDC, SOC EDC.</li>
+<li><code>Eco Mode</code> is the same knobs selected by a group table instead of by hand.</li>
+<li><code>cTDP</code> (AMD CBS / SMU Common Options) is again the same limits.</li>
+</ul>
+<h2 id="6-is-it-in-the-lenovo-m715q-image">6. Is it in the Lenovo M715q image?</h2>
+<p>No. <code>strings</code> on <code>m1xkt41a-stock.rom</code> finds no <code>Eco-Mode</code>, <code>AOD_SETUP</code>, <code>AodSetupDxe</code> or PPT/TDC/EDC menu text. This is an ASRock/AMD AOD feature, not part of the Lenovo OEM firmware.</p>
+<h2 id="7-reproduction">7. Reproduction</h2>
+<div class="sourceCode" id="cb4"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uefiextract</span> donors/asrock-ab350m-hdv-10.50/AB35HDV10.50 all</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co"># menu text (UTF-16) and option/value records</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="fu">strings</span> <span class="at">-e</span> l <span class="at">-n</span> 6 .../333\ AodSetupDxe/2\ PE32\ image\ section/body.bin <span class="dt">\</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-Ei</span> <span class="st">&#39;eco|ppt|tdc|edc&#39;</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="co"># ACPI/SMM bridge</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="fu">strings</span> <span class="at">-n</span> 3 .../332\ 8E1C914F-.../0\ Raw\ section/body.bin <span class="dt">\</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>  <span class="kw">|</span> <span class="fu">grep</span> <span class="at">-xE</span> <span class="st">&#39;[A-Z]{4}&#39;</span> <span class="kw">|</span> <span class="fu">tr</span> <span class="st">&#39;\n&#39;</span> <span class="st">&#39; &#39;</span></span></code></pre></div>
+<h2 id="8-relevance-to-the-35-w-mule">8. Relevance to the 35 W mule</h2>
+<p>The smallest Eco preset is 45 W = <strong>60.8 W PPT</strong> for Matisse, so Eco Mode alone cannot protect a 65 W-brick mule. But the mechanism is exactly what <code>drivers/smu-power-cap</code> is meant to do (set PPT/TDC/EDC through the SMU), and the A8-9600 rescue CPU uses the family-15h <code>SmuV9</code> path. It also confirms that a firmware-side cap is a normal, supported operation on this platform.</p>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="power-limits.html"><span class="related-title">Power limits</span><span class="related-sum">What the firmware can and cannot cap, and the runtime cap.</span></a>
+<a class="related-card" href="ctdp.html"><span class="related-title">cTDP &amp; CBS limits</span><span class="related-sum">cTDP and the PPT/TDC/EDC knobs in the Lenovo image.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="ctdp.html"><span>Previous</span>cTDP &amp; CBS limits</a><a class="next" href="glossary.html"><span>Next</span>Glossary</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#short-answer">Short answer</a></li>
+<li class="lvl2"><a href="#1-the-menu-and-where-the-value-is-stored">1. The menu and where the value is stored</a></li>
+<li class="lvl2"><a href="#2-what-the-preset-actually-sets">2. What the preset actually sets</a></li>
+<li class="lvl2"><a href="#3-runtime-path-acpi---smi">3. Runtime path: ACPI -&gt; SMI</a></li>
+<li class="lvl2"><a href="#4-boot-path">4. Boot path</a></li>
+<li class="lvl2"><a href="#5-relation-to-pbo--ctdp">5. Relation to PBO / cTDP</a></li>
+<li class="lvl2"><a href="#6-is-it-in-the-lenovo-m715q-image">6. Is it in the Lenovo M715q image?</a></li>
+<li class="lvl2"><a href="#7-reproduction">7. Reproduction</a></li>
+<li class="lvl2"><a href="#8-relevance-to-the-35-w-mule">8. Relevance to the 35 W mule</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

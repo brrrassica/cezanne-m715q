@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossary · M715q firmware notes</title>
+<meta name="description" content="Acronyms and firmware/CPU terms used throughout the repo.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a class="active" href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Reference</span> <span>/</span> <span aria-current="page">Glossary</span></nav>
+<article class="prose">
+<h1 id="glossary">Glossary</h1>
+<p>Terms as they are used in this repository. CPU-generation names are the confusing part: the same silicon has a marketing name, a code name and a family/model number, and AMD's firmware modules use yet another spelling.</p>
+<h2 id="platform-and-firmware">Platform and firmware</h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>AGESA</strong></td>
+<td>AMD Generic Encapsulated Software Architecture — AMD's reference CPU/chipset initialization package embedded in the BIOS. The Lenovo image carries <code>AGESA!V9 RavenPI-FP5-AM4 1.1.0.2</code>.</td>
+</tr>
+<tr>
+<td><strong>PI</strong></td>
+<td>AGESA "Platform Initialization" version. <code>ComboAM4v1</code> is the PI 1.0.0.x family (Zen/Zen+/Zen2/Picasso); <code>ComboAM4v2</code> is PI 1.2.0.x (Zen3/Cezanne).</td>
+</tr>
+<tr>
+<td><strong>PSP</strong></td>
+<td>Platform Security Processor — the ARM coprocessor inside the CPU package that runs first, verifies and loads firmware, and trains memory via the ABL.</td>
+</tr>
+<tr>
+<td><strong>ABL</strong></td>
+<td>AGESA Boot Loader — runs on the PSP, initializes memory/SoC, then releases x86.</td>
+</tr>
+<tr>
+<td><strong>SMU</strong></td>
+<td>System Management Unit — microcontroller in the CPU package that enforces power/thermal/clock limits. Its firmware is signed and loaded through the PSP chain.</td>
+</tr>
+<tr>
+<td><strong>PMU</strong></td>
+<td>Power Management Unit firmware/data loaded alongside the SMU.</td>
+</tr>
+<tr>
+<td><strong>APCB</strong></td>
+<td>AGESA PSP Configuration Block — board-specific memory topology, voltages and timings. Must match the AGESA version.</td>
+</tr>
+<tr>
+<td><strong>APOB</strong></td>
+<td>AGESA PSP Output Block — memory-training results written each boot.</td>
+</tr>
+<tr>
+<td><strong>PSP directory / BIOS directory</strong></td>
+<td>Tables in the flash describing signed firmware entries. The BIOS directory is often called <code>$BHD</code>/<code>$BL2</code>; secondary PSP directory copies are <code>$PL2</code>.</td>
+</tr>
+<tr>
+<td><strong>RTM</strong></td>
+<td>Run-Time Module / BIOS reset image firmware that the PSP copies into DRAM.</td>
+</tr>
+<tr>
+<td><strong>fTPM</strong></td>
+<td>Firmware TPM implemented by the PSP.</td>
+</tr>
+<tr>
+<td><strong>BHD / BL2 / PL2</strong></td>
+<td>Shorthand for the BIOS directory header (<code>$BHD</code>), its level-2 copy (<code>$BL2</code>), and the PSP level-2 directory (<code>$PL2</code>).</td>
+</tr>
+<tr>
+<td><strong>SPI</strong></td>
+<td>Serial Peripheral Interface flash bus. On this machine the BIOS chip is a 16 MiB SOIC8 SPI NOR flash.</td>
+</tr>
+<tr>
+<td><strong>SOIC8</strong></td>
+<td>8-pin surface-mount package of the flash chip; a clip or socket attaches here.</td>
+</tr>
+<tr>
+<td><strong>CH341A</strong></td>
+<td>Common USB SPI programmer used with a SOIC8 clip.</td>
+</tr>
+<tr>
+<td><strong>flashrom</strong></td>
+<td>Open-source SPI flashing utility used for dumps and in-OS writes.</td>
+</tr>
+<tr>
+<td><strong>Promontory</strong></td>
+<td>AMD B350-class chipset/PCH in this machine (FCH, PCI ID 1022:790e).</td>
+</tr>
+<tr>
+<td><strong>FCH</strong></td>
+<td>Fusion Controller Hub — the chipset block containing the SPI controller.</td>
+</tr>
+<tr>
+<td><strong>SMN</strong></td>
+<td>System Management Network — AMD's internal register bus, addressed as <code>0x3B1_xxxx</code> style registers.</td>
+</tr>
+<tr>
+<td><strong>MSR</strong></td>
+<td>Model-Specific Register, accessed with <code>rdmsr</code>/<code>wrmsr</code>.</td>
+</tr>
+<tr>
+<td><strong>SMM</strong></td>
+<td>System Management Mode, the privileged x86 mode used for platform services.</td>
+</tr>
+<tr>
+<td><strong>PSMI / APMC</strong></td>
+<td>The SMI invocation mechanisms used by firmware/ACPI to call SMM.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="uefi-image-structures">UEFI image structures</h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>FV</strong></td>
+<td>Firmware Volume — a container of UEFI firmware files.</td>
+</tr>
+<tr>
+<td><strong>FFS</strong></td>
+<td>Firmware File System file — one module (driver, PEIM, …) inside an FV, made of sections.</td>
+</tr>
+<tr>
+<td><strong>PEIM / DXE / SMM</strong></td>
+<td>PEI-phase module / DXE-phase driver / SMM driver.</td>
+</tr>
+<tr>
+<td><strong>PE32 / TE</strong></td>
+<td>Executable image formats used inside FFS sections.</td>
+</tr>
+<tr>
+<td><strong>DXE_DEPEX</strong></td>
+<td>Dependency expression controlling when a DXE driver is dispatched.</td>
+</tr>
+<tr>
+<td><strong>GUID-defined section</strong></td>
+<td>A section whose type is a GUID; here, the LZMA-compressed wrapper around the nested DXE FV.</td>
+</tr>
+<tr>
+<td><strong>LZMA</strong></td>
+<td>Compression used for the nested DXE volume.</td>
+</tr>
+<tr>
+<td><strong>NVAR / NVRAM</strong></td>
+<td>The variable store (Setup settings, boot order, Secure Boot keys, DMI). Per-machine.</td>
+</tr>
+<tr>
+<td><strong>HII</strong></td>
+<td>Human Interface Infrastructure — the UEFI setup menu machinery.</td>
+</tr>
+<tr>
+<td><strong>IFR</strong></td>
+<td>Internal Forms Representation — the bytecode describing setup pages and questions.</td>
+</tr>
+<tr>
+<td><strong>Varstore</strong></td>
+<td>The named NVRAM blob a setup question is stored in (e.g. <code>NBIO Common Options</code>, id <code>0x5000</code>).</td>
+</tr>
+<tr>
+<td><strong>ONE_OF / NUMERIC / SUPPRESS_IF</strong></td>
+<td>IFR opcodes: multiple-choice question, numeric question, and a conditional-hide rule.</td>
+</tr>
+<tr>
+<td><strong>BDS</strong></td>
+<td>Boot Device Selection phase, which sets up consoles and boots the OS.</td>
+</tr>
+<tr>
+<td><strong>ConOut</strong></td>
+<td>UEFI console output protocol. Without a GOP, there may be no ConOut device.</td>
+</tr>
+<tr>
+<td><strong>GOP / VBIOS</strong></td>
+<td>Graphics Output Protocol / the video BIOS blob behind it.</td>
+</tr>
+<tr>
+<td><strong>UEFITool / UEFIExtract</strong></td>
+<td>Tools for browsing and extracting UEFI images. This repo uses the NE A58 branch.</td>
+</tr>
+<tr>
+<td><strong>pspTool / PSPTool</strong></td>
+<td>Tool for parsing PSP/BIOS directories and AMD firmware blobs.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="power-and-performance">Power and performance</h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>TDP</strong></td>
+<td>Thermal Design Power — the nominal CPU power class (e.g. 65 W).</td>
+</tr>
+<tr>
+<td><strong>cTDP</strong></td>
+<td>Configurable TDP — a socket power budget the firmware or user can set. Not wall power.</td>
+</tr>
+<tr>
+<td><strong>PPT</strong></td>
+<td>Package Power Tracking — the SMU's peak package power limit (roughly 1.35× TDP by default).</td>
+</tr>
+<tr>
+<td><strong>TDC</strong></td>
+<td>Thermal Design Current — sustained current limit.</td>
+</tr>
+<tr>
+<td><strong>EDC</strong></td>
+<td>Electrical Design Current — peak/transient current limit.</td>
+</tr>
+<tr>
+<td><strong>STAPM</strong></td>
+<td>Slow package power tracking used for sustained skin-temperature limits (especially mobile).</td>
+</tr>
+<tr>
+<td><strong>PBO</strong></td>
+<td>Precision Boost Overdrive — AMD's automatic OC/limit relaxation feature.</td>
+</tr>
+<tr>
+<td><strong>Eco Mode</strong></td>
+<td>An AOD preset that programs PPT/TDC/EDC from a per-CPU-group table. Not a separate power engine.</td>
+</tr>
+<tr>
+<td><strong>AOD</strong></td>
+<td>AMD OverDrive — the firmware menu/ACPI/SMM subsystem that exposes PBO, Eco Mode and voltages.</td>
+</tr>
+<tr>
+<td><strong>CBS</strong></td>
+<td>AMD "Custom BIOS Settings" — the AGESA setup pages (cTHD, PPT/TDC/EDC, memory, NBIO …).</td>
+</tr>
+<tr>
+<td><strong>MP1 mailbox</strong></td>
+<td>The SMU message registers, e.g. message <code>0x3B10528</code>, arguments <code>0x3B10998…</code>, response <code>0x3B10564</code>.</td>
+</tr>
+<tr>
+<td><strong>SmuServices protocol</strong></td>
+<td>DXE protocol <code>669ED5B1-49A3-4C59-9D2D-0432AD6CDB61</code> through which drivers request SMU services.</td>
+</tr>
+<tr>
+<td><strong>ryzenadj</strong></td>
+<td>Userspace utility that sets SMU power limits on Zen systems.</td>
+</tr>
+<tr>
+<td><strong>P-state</strong></td>
+<td>A CPU frequency/voltage operating point, described by MSRs <code>0xC0010064+i</code>; <code>0xC0010061</code> holds the (read-only) P-state limits.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="cpu-names-used-in-this-repo">CPU names used in this repo</h2>
+<table>
+<thead>
+<tr>
+<th>Marketing name</th>
+<th>Code name</th>
+<th>Family/model</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bristol Ridge A-series (A8-9600)</td>
+<td>BR</td>
+<td>family 15h, model 70h</td>
+<td>Gen-1 M715q bundled CPU; rescue CPU; no SMU PPT mailbox</td>
+</tr>
+<tr>
+<td>Raven Ridge (2200GE/2400GE)</td>
+<td>RV</td>
+<td>family 17h, model 11h</td>
+<td>Gen-2 M715q bundled APU; the stock image's native target</td>
+</tr>
+<tr>
+<td>Picasso (4000G)</td>
+<td>CZ/RN</td>
+<td>family 17h</td>
+<td>Same ComboAM4v1 family</td>
+</tr>
+<tr>
+<td>Matisse (Ryzen 3600)</td>
+<td>MTS</td>
+<td>family 17h, model 71h</td>
+<td>Zen 2, no iGPU → headless only</td>
+</tr>
+<tr>
+<td>Cezanne (5600G)</td>
+<td>CZN</td>
+<td>family 19h, model 50h</td>
+<td>Zen 3 APU, ComboAM4v2</td>
+</tr>
+<tr>
+<td>Zeppelin</td>
+<td>ZP</td>
+<td>family 17h</td>
+<td>Zen 1 desktop; <code>ZP</code> in module names means this</td>
+</tr>
+<tr>
+<td>Carrizo</td>
+<td>CZ</td>
+<td>family 15h</td>
+<td>Old APU; <code>CZ</code> in the Lenovo image means Carrizo, <em>not</em> Cezanne</td>
+</tr>
+<tr>
+<td>Stoney Ridge</td>
+<td>SM</td>
+<td>family 15h</td>
+<td>Another legacy variant present in the image</td>
+</tr>
+<tr>
+<td><strong>mule</strong></td>
+<td>—</td>
+<td>—</td>
+<td>The sacrificial test M715q used for experiments; the working daily M715q is never modded.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Naming trap:</strong> in the Lenovo image <code>CZ</code> = Carrizo and <code>ZP</code> = Zeppelin, while in the donor <code>Czn</code> = Cezanne and <code>Mts</code> = Matisse. Always check the full module name, not the two-letter suffix.</p>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="docs-index.html"><span class="related-title">Documentation index</span><span class="related-sum">The documentation map, reading paths and conventions.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="eco-mode.html"><span>Previous</span>Eco Mode</a><a class="next" href="docs-index.html"><span>Next</span>Documentation index</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#platform-and-firmware">Platform and firmware</a></li>
+<li class="lvl2"><a href="#uefi-image-structures">UEFI image structures</a></li>
+<li class="lvl2"><a href="#power-and-performance">Power and performance</a></li>
+<li class="lvl2"><a href="#cpu-names-used-in-this-repo">CPU names used in this repo</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

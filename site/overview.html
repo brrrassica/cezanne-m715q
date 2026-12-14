@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview · M715q firmware notes</title>
+<meta name="description" content="What this project is, what it targets, and what it does not.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a class="active" href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Start here</span> <span>/</span> <span aria-current="page">Overview</span></nav>
+<article class="prose">
+<h1 id="project-cezanne-m715q--am4-cpu-support-for-lenovo-thinkcentre-m715q">Project Cezanne-M715q — AM4 CPU support for Lenovo ThinkCentre M715q</h1>
+<p>Firmware porting project: enable <strong>Ryzen 3000-series (Matisse, e.g. 3600)</strong> and <strong>Ryzen 5000G-series APUs (Cezanne, e.g. 5600G)</strong> on the Lenovo ThinkCentre M715q (1L mini PC, AMD AM4 socket, Promontory B350-class chipset, AMI Aptio UEFI, 16 MB SPI flash).</p>
+<blockquote>
+<p><strong>Status: research and static-validation phase.</strong> Several transplant images have been built but nothing is boot-tested or flashed on the target yet. This repo documents the plan, the tooling, and the porting work itself; see <code>docs/status.md</code> for the current state and <code>docs/README.md</code> for the documentation index.</p>
+<p>The same notes are published as a static site: <code>site/</code> is generated from this file and <code>docs/</code> by <code>tools/build-site.py</code>, and <code>.github/workflows/pages.yml</code> deploys it with GitHub Pages.</p>
+</blockquote>
+<hr />
+<h2 id="why-this-might-work">Why this might work</h2>
+<ul>
+<li>The M715q is B350-class silicon, the same chipset generation as retail B350 boards. <strong>ASRock shipped official (non-beta) BIOS updates adding Cezanne (Zen 3 APU) support to B350 boards</strong> — e.g. the AB350M-HDV 10.50 ROM in <code>donors/</code>. That proves a B350-class board can run 5600G-class CPUs with firmware changes only; the question is grafting that payload onto a Lenovo OEM image.</li>
+<li>AMD PSP/SMU firmware and CPU microcode blobs are AMD-signed and board-agnostic. They can be swapped freely. What is board-specific — and fragile — is OEM code: Super I/O init, fan control, power sequencing, Setup, SMC.</li>
+<li>Porting strategy in one sentence: <strong>move AMD blobs, keep Lenovo guts.</strong></li>
+</ul>
+<h2 id="what-does-not-work">What does NOT work</h2>
+<ul>
+<li>Zen 4 is AM5, not AM4 — not a firmware matter.</li>
+<li>Mixing AGESA generations arbitrarily: Cezanne needs the ComboAM4<strong>v2</strong> (PI 1.2.0.x) AGESA family with matching PSP/SMU firmware. Zen/Zen+/ Zen 2/Picasso live in the ComboAM4<strong>v1</strong> (PI 1.0.0.x) family.</li>
+</ul>
+<h2 id="expected-difficulty">Expected difficulty</h2>
+<table>
+<thead>
+<tr>
+<th>Target CPU</th>
+<th>AGESA family</th>
+<th>Odds</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ryzen 1000/2000 APUs</td>
+<td>v1</td>
+<td>trivial</td>
+<td>already supported (2400GE is the baseline)</td>
+</tr>
+<tr>
+<td>Ryzen 4000G (Picasso)</td>
+<td>v1</td>
+<td>good</td>
+<td>same AGESA family, patch-level update</td>
+</tr>
+<tr>
+<td>Ryzen 3000 (Matisse, 3600)</td>
+<td>v1</td>
+<td>good</td>
+<td>official on retail B350; IOD memory training is the big graft</td>
+</tr>
+<tr>
+<td><strong>Ryzen 5000G (Cezanne, 5600G)</strong></td>
+<td><strong>v2</strong></td>
+<td>hard</td>
+<td>boss fight; ASRock AB350 10.50 is the proof-of-viability donor</td>
+</tr>
+</tbody>
+</table>
+<p>Performance at the project's 35 W target: both the 3600 and 5600G run at roughly 75–80 % of stock multi-core speed (~3.6–4.0 GHz all-core), with single-core boost mostly intact. The 5600G at 35 W still beats a stock 3600 in most workloads thanks to Zen 3 IPC. The iGPU shares the 35 W budget under graphics load.</p>
+<h2 id="hardware-notes-m715q">Hardware notes (M715q)</h2>
+<ul>
+<li><strong>Board</strong>: Lenovo <code>3130</code>, SDK0J40697, M715q gen 1. Same PCB was sold with Bristol Ridge A10 CPUs and with Ryzen PRO 2400GE — identical hardware, only the bundled CPU and shipped BIOS version differ. Cheap A10-bundled units are fine as donor mules.</li>
+<li><strong>SPI flash</strong>: 16 MB SOIC8 (confirmed by DMI on a real unit). Pin-compatible 32 MB (e.g. W25Q256) is a last-resort upgrade path; 16 MB suffices for ComboAM4v2 images (the ASRock donor ROM is 16 MB).</li>
+<li><strong>No PCIe slot</strong> (M.2 only) — a PCIe POST-code card will NOT work.</li>
+<li><strong>Debug options, best to worst</strong>: internal speaker header (beep codes), unpopulated serial header (check the board for it), NIC link LED, USB enumeration, and auto-SSH into a known-bootable OS.</li>
+<li><strong>Recovery path</strong>: SOIC8 clip + programmer (CH341A works; a Pi/Pico with flashrom is more reliable). Best practice: desolder and socket the chip, keep a pristine verified dump. With a good dump, software bricks are always recoverable.</li>
+<li>Lenovo's capsule signing only gates Lenovo's own update tool — it does not protect SPI writes; raw images are flashed via flashrom/FPT/AfuEfix instead.</li>
+<li><strong>IMPORTANT — in-OS SPI access is locked.</strong> Lenovo's BIOS runs AGESA's <code>AmdSpiRomProtect</code>, which clears two clear-once bits in the FCH SPI controller (<code>SPI_Cntrl0 = 0x4f0c2105</code> → <code>SpiAccessMacRomEn=0</code>, <code>SpiHostAccessRomEn=0</code>) on every boot. Confirmed on Promontory rev 0x61: flashrom cannot read or write the chip from the running OS, and no flashrom version fixes it (it is a hardware lock re-armed by signed PSP/ABL code at every reset). Consequences:
+<ol type="1">
+<li>The <strong>first</strong> dump of any unit must come from the SOIC clip.</li>
+<li>All flashing is external (clip/socket) <strong>until</strong> the first modded image removes the protection modules — after that, flashrom-in-OS works again (see <code>docs/firmware-porting.md</code>).</li>
+</ol></li>
+</ul>
+<h2 id="units-and-generations-naming-disambiguation">Units and generations (naming disambiguation)</h2>
+<p>"M715q Gen 1 vs Gen 2" refers <strong>only to which CPU Lenovo bundled</strong> — the hardware and BIOS family are identical:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Gen 1</th>
+<th>Gen 2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bundled CPU</td>
+<td>Bristol Ridge A-series PRO (A6/A8/A10/A12-9xxx)</td>
+<td>Raven Ridge Ryzen PRO 2200GE/2400GE</td>
+</tr>
+<tr>
+<td>Board</td>
+<td>Lenovo <code>3130</code>, FRU 00XK302 (aliases 01LM608 / 00XG189, "Bristol Knoll")</td>
+<td>same</td>
+</tr>
+<tr>
+<td>Machine types</td>
+<td>10M2/10M3/10M4/10M5</td>
+<td>10RA…10RD, 10VH and later batches</td>
+</tr>
+<tr>
+<td>BIOS line</td>
+<td>same, later updates added Ryzen support</td>
+<td>same</td>
+</tr>
+</tbody>
+</table>
+<p>Both take the same ported firmware. There is <strong>no</strong> Zen 2 M715q — the M75q Gen 2 (Zen 2/4750G-class) is a different machine; don't confuse the two in marketplace listings. A Gen 1 unit without a supported CPU cannot boot or self-update: its factory BIOS predates Ryzen support, so a first flash with a Ryzen-capable BIOS must be done via clip, or use a cheap rescue CPU supported by both BIOS generations: a <strong>Bristol Ridge A-series</strong> (e.g. A8-9600, the native Gen 1 family - still present in M1XKT41A) or an <strong>Athlon 200GE</strong>.</p>
+<h2 id="plan">Plan</h2>
+<ol type="1">
+<li><strong>Phase 0 — test mule.</strong> Buy/prepare a barebone M715q, boot it stock with any CPU (a Bristol Ridge A-series such as the A8-9600, or an Athlon 200GE, is the universal rescue/bring-up CPU for both BIOS generations), update to the latest Lenovo BIOS, dump its SPI chip <strong>via the SOIC clip</strong> twice (in-OS reading is locked — see below) and verify hashes. That dump (not another unit's) is the base for all mods.</li>
+<li><strong>First modded build must strip <code>AmdSpiRomProtect</code></strong> (the DXE and PEI modules present in this image; the SMM variant is absent here — GUIDs and the check procedure are in <code>docs/hardware-bringup.md</code> §3b) — this unlocks flashrom-in-OS and makes every later iteration an SSH fast-loop instead of a clip session.</li>
+<li><strong>Phase 1 — firmware archaeology.</strong> Open the stock dump and the ASRock donor in UEFITool NE + PSPTool; inventory FVs, PSP directories, AGESA modules, microcode, and Lenovo-specific DXEs (SIO/fan/Setup).</li>
+<li><strong>Phase 2 — Matisse (3600) port.</strong> Graft ComboAM4v1 AGESA + Matisse microcode/PSP blobs from a retail B350 donor. The 3600 has no iGPU, so the mod must boot headless — Matisse on B350 always did; verification is via NIC link / USB / beep codes / auto-SSH.</li>
+<li><strong>Phase 3 — Cezanne (5600G) port.</strong> Graft the full ComboAM4v2 AGESA set + PSP directory + SMU + Cezanne microcode from the ASRock AB350M-HDV 10.50 donor, plus its GOP/VBIOS for the iGPU. Expected pain: Lenovo DXE module dependencies against old AGESA interfaces.</li>
+<li>Flash <strong>in-OS from a booted OS</strong> (flashrom over SSH is the fast loop); programmer + socket only for recovery.</li>
+</ol>
+<p>Power target for the finished system: 35 W (cTDP/PPT), baked into the modded image or set in hidden setup menus.</p>
+<h2 id="repo-layout">Repo layout</h2>
+<ul>
+<li><code>donors/</code> — vendor ROMs used as blob sources (currently ASRock AB350M-HDV 10.50, the only known non-beta B350 BIOS with Cezanne support)</li>
+<li><code>tools/</code> — extraction/graft/diff/validation scripts (see <code>docs/tools.md</code>)</li>
+<li><code>docs/</code> — how-to documentation for future users (index: <code>docs/README.md</code>; current state: <code>docs/status.md</code>)</li>
+<li><code>roms/</code> — built transplant images and their <code>SHA256SUMS</code></li>
+<li><code>drivers/</code> — the fail-safe <code>smu-power-cap</code> DXE driver scaffold</li>
+<li>Private notes (local, gitignored) contain machine-specific details, SSH addresses, and personal findings.</li>
+</ul>
+<h2 id="references">References</h2>
+<ul>
+<li>ASRock AB350M-HDV BIOS 10.50 (donor)</li>
+<li>UEFITool NE (A58 branch), PSPTool, flashrom, AfuEfix64/FPT</li>
+<li>Win-Raid / bios-mods.com forums for AMI Aptio surgery prior art</li>
+<li>ServeTheHome threads on M715q/M720q</li>
+</ul>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="status.html"><span class="related-title">Status</span><span class="related-sum">What is done, what is unverified, and what is blocked.</span></a>
+<a class="related-card" href="compatibility.html"><span class="related-title">Hardware &amp; compatibility</span><span class="related-sum">Machine types, preparing a mule, flashing, and power targets.</span></a>
+<a class="related-card" href="porting.html"><span class="related-title">Porting strategy</span><span class="related-sum">How the firmware is ported, step by step, and how failures look.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><span></span><a class="next" href="status.html"><span>Next</span>Status</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#why-this-might-work">Why this might work</a></li>
+<li class="lvl2"><a href="#what-does-not-work">What does NOT work</a></li>
+<li class="lvl2"><a href="#expected-difficulty">Expected difficulty</a></li>
+<li class="lvl2"><a href="#hardware-notes-m715q">Hardware notes (M715q)</a></li>
+<li class="lvl2"><a href="#units-and-generations-naming-disambiguation">Units and generations (naming disambiguation)</a></li>
+<li class="lvl2"><a href="#plan">Plan</a></li>
+<li class="lvl2"><a href="#repo-layout">Repo layout</a></li>
+<li class="lvl2"><a href="#references">References</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

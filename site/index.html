@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home · M715q firmware notes</title>
+<meta name="description" content="Running Ryzen 3000/5000G on the ThinkCentre M715q: firmware research notes.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+
+<article class="prose">
+
+<section class="hero">
+  <p class="kicker">ThinkCentre M715q · AMD Ryzen port · firmware research</p>
+  <h1>Running Ryzen 3000/5000G on the M715q</h1>
+  <p class="lede">This is a working notebook for porting newer AMD Ryzen support
+  onto the Lenovo ThinkCentre M715q. It records what the UEFI image actually
+  contains, which parts of it control power, Super I/O and memory training,
+  and how to compare a Gen-2 image with the older Gen-1 mule.</p>
+  <div class="cta">
+    <a class="primary" href="overview.html">Start with the overview</a>
+    <a href="status.html">Current status</a>
+  </div>
+</section>
+
+<div class="notice">
+  <strong>Before you flash anything.</strong> Firmware modding can brick the
+  machine. Read <a href="compatibility.html">Hardware &amp; compatibility</a>
+  and <a href="recovery.html">Recovery</a> first, and keep hardware
+  experiments on the mule, never the working daily machine.
+</div>
+
+<section class="home-section">
+  <div class="section-head"><h2>Start here</h2>
+  <p>Human-facing information first: what the project is, whether it applies
+  to your machine, and how to recover if something goes wrong.</p></div>
+  <div class="cards">
+<a class="card" href="overview.html"><span class="card-kicker">Start here</span><span class="card-title">Overview</span><span class="card-sum">What this project is, what it targets, and what it does not.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="status.html"><span class="card-kicker">Start here</span><span class="card-title">Status</span><span class="card-sum">What is done, what is unverified, and what is blocked.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="compatibility.html"><span class="card-kicker">Start here</span><span class="card-title">Hardware &amp; compatibility</span><span class="card-sum">Machine types, preparing a mule, flashing, and power targets.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="recovery.html"><span class="card-kicker">Start here</span><span class="card-title">Recovery</span><span class="card-sum">Diagnose a brick and recover the SPI flash externally.</span><span class="card-arrow">Read →</span></a>
+</div>
+</section>
+
+<section class="home-section">
+  <div class="section-head"><h2>The project</h2>
+  <p>How the port is put together, what each image changed, and the tools
+  used to inspect and build it.</p></div>
+  <div class="cards">
+<a class="card" href="porting.html"><span class="card-kicker">The project</span><span class="card-title">Porting strategy</span><span class="card-sum">How the firmware is ported, step by step, and how failures look.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="modding-plan.html"><span class="card-kicker">The project</span><span class="card-title">Modding plan</span><span class="card-sum">What to excise and insert, module correspondence, and risks.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="build-history.html"><span class="card-kicker">The project</span><span class="card-title">Build history</span><span class="card-sum">Every built image v1-v7 and what it changed.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="tools.html"><span class="card-kicker">The project</span><span class="card-title">Tools</span><span class="card-sum">Every script and driver: usage, inputs, outputs and caveats.</span><span class="card-arrow">Read →</span></a>
+</div>
+</section>
+
+<section class="home-section">
+  <div class="section-head"><h2>Advanced: firmware internals</h2>
+  <p>Deep dives into the UEFI image. Each page links to the others it
+  depends on, so the set reads as a graph rather than a flat list.</p></div>
+  <div class="cards">
+<a class="card" href="firmware-map.html"><span class="card-kicker">Advanced: firmware internals</span><span class="card-title">Firmware map</span><span class="card-sum">The full 16 MiB layout: FVs, PSP/BIOS directories, microcode, NVAR.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="power-delivery.html"><span class="card-kicker">Advanced: firmware internals</span><span class="card-title">Power delivery</span><span class="card-sum">CPU/SoC VRM, DLDOs, DRAM rails and board sequencing in firmware.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="superio.html"><span class="card-kicker">Advanced: firmware internals</span><span class="card-title">Super I/O</span><span class="card-sum">The IT8738 LPC Super I/O and its ACPI index/data access.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="memory-training.html"><span class="card-kicker">Advanced: firmware internals</span><span class="card-title">Memory training</span><span class="card-sum">The DRAM init and PMU training pipeline, from SPD to APOB.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="power-limits.html"><span class="card-kicker">Advanced: firmware internals</span><span class="card-title">Power limits</span><span class="card-sum">What the firmware can and cannot cap, and the runtime cap.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="ctdp.html"><span class="card-kicker">Advanced: firmware internals</span><span class="card-title">cTDP &amp; CBS limits</span><span class="card-sum">cTDP and the PPT/TDC/EDC knobs in the Lenovo image.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="eco-mode.html"><span class="card-kicker">Advanced: firmware internals</span><span class="card-title">Eco Mode</span><span class="card-sum">How AMD AOD &quot;Eco Mode&quot; really works.</span><span class="card-arrow">Read →</span></a>
+</div>
+  <div class="topic-map">
+    <h3>How the advanced topics connect</h3>
+    <ul>
+      <li><a href="firmware-map.html">Firmware map</a> is the index of the image:
+      it locates the modules discussed by
+      <a href="power-delivery.html">Power delivery</a>,
+      <a href="superio.html">Super I/O</a> and
+      <a href="memory-training.html">Memory training</a>.</li>
+      <li><a href="power-delivery.html">Power delivery</a> covers the VRM,
+      DLDO and DRAM rails; the limits applied to them are in
+      <a href="power-limits.html">Power limits</a>,
+      <a href="ctdp.html">cTDP &amp; CBS limits</a> and
+      <a href="eco-mode.html">Eco Mode</a>.</li>
+      <li><a href="memory-training.html">Memory training</a> and
+      <a href="superio.html">Super I/O</a> both touch board GPIO and
+      sequencing described in <a href="power-delivery.html">Power delivery</a>.</li>
+      <li><a href="tools.html">Tools</a> documents the comparison scripts used
+      by all three deep dives.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="home-section">
+  <div class="section-head"><h2>Reference</h2>
+  <p>Definitions and the documentation index.</p></div>
+  <div class="cards">
+<a class="card" href="glossary.html"><span class="card-kicker">Reference</span><span class="card-title">Glossary</span><span class="card-sum">Acronyms and firmware/CPU terms used throughout the repo.</span><span class="card-arrow">Read →</span></a>
+<a class="card" href="docs-index.html"><span class="card-kicker">Reference</span><span class="card-title">Documentation index</span><span class="card-sum">The documentation map, reading paths and conventions.</span><span class="card-arrow">Read →</span></a>
+</div>
+</section>
+
+</article>
+
+
+</main>
+
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

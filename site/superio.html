@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super I/O · M715q firmware notes</title>
+<meta name="description" content="The IT8738 LPC Super I/O and its ACPI index/data access.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a class="active" href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Advanced: firmware internals</span> <span>/</span> <span aria-current="page">Super I/O</span></nav>
+<article class="prose">
+<h1 id="super-io-access-in-the-m715q-firmware">Super I/O access in the M715q firmware</h1>
+<p>Where the UEFI image talks to the board's LPC Super I/O (SIO), what the keyboard/serial/GPIO paths are, and how to compare that between two M715q images (for example the Gen-2 reference and the older Gen-1 mule).</p>
+<p>This describes <strong>what the firmware does</strong>. The SIO chip, its pin mux, which physical connectors exist, and which sensors are wired to it are board facts that need board inspection.</p>
+<p>Source for the module table: the Gen-2 reference dump <code>donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom</code> (M1XKT41A, Type 10VH). Offsets are from the UEFIExtract tree's <code>info.txt</code>; DXE offsets are relative to the nested LZMA DXE volume, PEI offsets to the PEI FV at <code>0xD00000</code>.</p>
+<h2 id="what-super-io-covers-here">What "Super I/O" covers here</h2>
+<p>The board uses an <strong>ITE IT8738</strong> LPC Super I/O. The firmware touches it from several layers, not one driver:</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Modules</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PEI early init</td>
+<td><code>IT8738PeiInit</code></td>
+<td>First configuration of the SIO during PEI</td>
+</tr>
+<tr>
+<td>DXE driver</td>
+<td><code>SioDxeInit</code>, <code>GenericSio</code></td>
+<td>Installs the SIO protocol, enumerates logical devices</td>
+</tr>
+<tr>
+<td>SMM</td>
+<td><code>SmmGenericSio</code>, <code>UltraFunctionSwSmi</code>, <code>UltraFunctionTable</code></td>
+<td>SMI-time SIO access (NVRAM/straps, vendor functions)</td>
+</tr>
+<tr>
+<td>Keyboard</td>
+<td><code>KbcEmul</code>, <code>KbcEmulDxe</code>, <code>Ps2Main</code></td>
+<td>PS/2 keyboard controller emulation and PS/2 drivers</td>
+</tr>
+<tr>
+<td>ACPI</td>
+<td>four SSDTs (below)</td>
+<td>Runtime AML methods that poke the SIO index/data ports</td>
+</tr>
+<tr>
+<td>Setup UI</td>
+<td><code>Setup</code></td>
+<td>"IT8738 Super IO Configuration", serial ports, hardware monitor</td>
+</tr>
+<tr>
+<td>Board GPIO</td>
+<td><code>AmdCpmGpioInitPeim</code>, <code>AmdCpmGpioInitDxe</code>, <code>AmdCpmGpioInitSmm</code></td>
+<td>Board GPIO tables used by the power/SIO sequence</td>
+</tr>
+<tr>
+<td>Chassis</td>
+<td><code>ChassisIntrusionS3</code>, <code>ClearChassisIntrusion</code>, <code>DisableChassisIntrusion</code></td>
+<td>Chassis-intrusion handling</td>
+</tr>
+</tbody>
+</table>
+<h2 id="gen-2-sio-module-inventory">Gen-2 SIO module inventory</h2>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>File GUID</th>
+<th>Tree offset</th>
+<th>Layer</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>IT8738PeiInit</code></td>
+<td><code>9029F23E-E1EE-40D1-9382-36DD61A63EAA</code></td>
+<td><code>0x151F58</code></td>
+<td>PEI</td>
+<td>module name; body contains 0x2E and 0x4E</td>
+</tr>
+<tr>
+<td><code>SioDxeInit</code></td>
+<td><code>4E82091E-32A1-4689-8A00-CDE41ED63CDD</code></td>
+<td><code>0x2C5EB8</code></td>
+<td>DXE</td>
+<td><code>$SIOINIT</code>, <code>$SIOINIT3</code></td>
+</tr>
+<tr>
+<td><code>GenericSio</code></td>
+<td><code>8EEF9AD2-463E-425F-A4FE-2F6783D6F97E</code></td>
+<td><code>0x42AF48</code></td>
+<td>DXE</td>
+<td><code>AMI Generic LPC Super I/O Driver</code>, <code>SIO_DEV_STATUS_VAR</code></td>
+</tr>
+<tr>
+<td><code>SmmGenericSio</code></td>
+<td><code>2486829B-D3F3-47EC-827A-FC104907FC5C</code></td>
+<td><code>0x716DE8</code></td>
+<td>SMM</td>
+<td><code>$SIOINIT</code>, <code>$SIOINIT3</code></td>
+</tr>
+<tr>
+<td><code>KbcEmul</code></td>
+<td><code>3B24F79D-91A0-46FF-BE29-458AE211FAC5</code></td>
+<td><code>0x723238</code></td>
+<td>SMM</td>
+<td><code>KbcEmul</code></td>
+</tr>
+<tr>
+<td><code>KbcEmulDxe</code></td>
+<td><code>81A4F912-E72F-44ED-8931-16A9FE9650E0</code></td>
+<td><code>0x308C00</code></td>
+<td>DXE</td>
+<td><code>KbcEmulDxe</code>, <code>UsbSupport</code></td>
+</tr>
+<tr>
+<td><code>Ps2Main</code></td>
+<td><code>5FECEF6B-5FA4-4570-8163-0CF72A9C04C5</code></td>
+<td><code>0x44CD48</code></td>
+<td>DXE</td>
+<td><code>AMI PS/2 Driver</code>, <code>Generic PS/2 Keyboard/Mouse</code></td>
+</tr>
+<tr>
+<td><code>AmdCpmGpioInitPeim</code></td>
+<td><code>DE3E049C-A218-4891-7469-4FC0AE853298</code></td>
+<td><code>0x1607A8</code></td>
+<td>PEI</td>
+<td>GPIO tables</td>
+</tr>
+<tr>
+<td><code>AmdCpmGpioInitDxe</code></td>
+<td><code>71032D4B-4B91-4EC1-AD53-81827FB43108</code></td>
+<td><code>0x206868</code></td>
+<td>DXE</td>
+<td>GPIO tables</td>
+</tr>
+<tr>
+<td><code>AmdCpmGpioInitSmm</code></td>
+<td><code>CD1C556B-62BF-4EEC-8E73-7731F8E847B2</code></td>
+<td><code>0x6FBB50</code></td>
+<td>SMM</td>
+<td>GPIO tables</td>
+</tr>
+<tr>
+<td><code>UltraFunctionTable</code></td>
+<td><code>EB098808-8FC1-4FB1-AB66-26784633B745</code></td>
+<td><code>0x3DA170</code></td>
+<td>DXE</td>
+<td>AMI vendor function table</td>
+</tr>
+<tr>
+<td><code>UltraFunctionSwSmi</code></td>
+<td><code>5D1C5BFF-3B25-4983-9A33-D4691BB3E9A3</code></td>
+<td><code>0x7A9F28</code></td>
+<td>SMM</td>
+<td><code>UltraFunctionSwSmi</code>, <code>Sub1LastRun</code></td>
+</tr>
+<tr>
+<td><code>ChassisIntrusionS3</code></td>
+<td><code>E378875C-3282-48A0-A9A8-B1E4E16BD513</code></td>
+<td><code>0x144998</code></td>
+<td>PEI/DXE</td>
+<td>chassis intrusion resume path</td>
+</tr>
+<tr>
+<td><code>ClearChassisIntrusion</code></td>
+<td><code>DA97681C-A9E3-4209-A9D5-F9E98152F39A</code></td>
+<td><code>0x3CD380</code></td>
+<td>DXE</td>
+<td>clears intrusion latch</td>
+</tr>
+<tr>
+<td><code>DisableChassisIntrusion</code></td>
+<td><code>E12929EF-F08C-4E26-8290-281740D874DE</code></td>
+<td><code>0x3CE438</code></td>
+<td>DXE</td>
+<td>disables intrusion detection</td>
+</tr>
+<tr>
+<td><code>Setup</code></td>
+<td><code>899407D7-99FE-43D8-9A21-79EC328CAC21</code></td>
+<td><code>0x20F368</code></td>
+<td>DXE</td>
+<td><code>IT8738 Super IO Configuration</code>, <code>Hardware Monitor</code>, <code>Serial Port 1..6 Configuration (COMA..COMF)</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="how-the-sio-is-actually-accessed">How the SIO is actually accessed</h2>
+<p>The ACPI tables are the most readable evidence. Four SSDTs contain ITE index/data access:</p>
+<table>
+<thead>
+<tr>
+<th>ACPI table</th>
+<th>Tree offset</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>7FD41B4B-42AE-47BA-BA77-87D3BD829E86</code></td>
+<td><code>0x7C0C38</code></td>
+</tr>
+<tr>
+<td><code>3642B53D-2697-4909-AEA2-796546B2ABAE</code></td>
+<td><code>0x7CE598</code></td>
+</tr>
+<tr>
+<td><code>89D41B4B-42AE-47BA-BA77-87D3BD829E86</code></td>
+<td><code>0x7D9E18</code></td>
+</tr>
+<tr>
+<td><code>C118F50D-391D-45F4-B3D3-11BC931AA56D</code></td>
+<td><code>0x7F48D8</code></td>
+</tr>
+</tbody>
+</table>
+<p>Their AML shows the classic ITE sequence:</p>
+<ul>
+<li><strong>Index/data ports</strong>: <code>0x2E</code>/<code>0x2F</code> and <code>0x4E</code>/<code>0x4F</code>. The AML names the base <code>SP1O</code> (set to <code>0x2E</code>) and declares an <code>IOID</code> device with <code>INDX</code> at the base and <code>DATA</code> at base+1.</li>
+<li><strong>Unlock key</strong>: write <code>0x87</code>, <code>0x01</code>, <code>0x55</code>, then <code>0x55</code> on port <code>0x2E</code> (or <code>0xAA</code> on port <code>0x4E</code>), then write the logical-device number to register <code>0x07</code>. The AML contains <code>INDXphLDN_</code> ("put LDN") and an <code>EXFG</code> ("exit config") method that writes <code>0x02</code> to the index port.</li>
+<li><strong>Logical devices</strong> are named in a field over <code>INDX</code>/<code>DATA</code>: <code>SCF1</code>..<code>SCF6</code> (serial/config functions), <code>CKCF</code>, <code>CR2D</code>, <code>ACTR</code> and others.</li>
+<li>Other AML names: <code>HWMI</code>/<code>HWMD</code> (hardware-monitor index/data), <code>\_SB.GPIO</code>, <code>Serial Port1 Address</code>, <code>Wake from Serial Port Ring</code>.</li>
+</ul>
+<p>The <code>Setup</code> HII page exposes the same chip as <strong>IT8738 Super IO Configuration</strong> with a <strong>Hardware Monitor</strong> page, six serial-port pages (COMA-COMF), and SATA SGPIO controls. The DXE drivers <code>GenericSio</code> and <code>SioDxeInit</code> implement the access protocol; <code>SmmGenericSio</code> does the same from SMM.</p>
+<h2 id="what-this-proves-and-does-not-prove">What this proves and does not prove</h2>
+<p>It proves that the image targets an ITE IT8738-class LPC SIO, which index ports and logical devices it uses, and which firmware modules implement the access.</p>
+<p>It does <strong>not</strong> prove which SIO part is soldered on a given board, how its pins are muxed, which UARTs are exposed on headers, or what the hardware monitor inputs measure. Those are board facts.</p>
+<h2 id="comparing-with-the-older-mule-uefi">Comparing with the older mule UEFI</h2>
+<p>Prerequisite: the mule's UEFI image. It is not in this repo and not on this machine, so the comparison is pending until the Gen-1 dump is available.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/sio-mem-compare.py <span class="op">&lt;</span>gen2-dump<span class="op">&gt;</span> <span class="op">&lt;</span>mule-dump<span class="op">&gt;</span> --domain sio</span></code></pre></div>
+<p>The script reports, per SIO module (<code>=</code>/<code>~</code>/<code>!</code>/<code>+</code>/<code>-</code>), the differing evidence strings and the ITE access signature (ports and unlock bytes).</p>
+<p>How to read it:</p>
+<ul>
+<li>A <strong>different SIO module set</strong> or a <strong>different ITE signature</strong> is meaningful: it suggests the two images target different SIO configurations.</li>
+<li>The same IT8738 signature on both sides suggests the same SIO family and access method, even if the ACPI tables or Setup pages differ.</li>
+<li>A module that differs only in body bytes (<code>!</code>) is a same-strings code change; a module with different strings (<code>~</code>) is a configuration change.</li>
+<li>Unlike memory training, SIO differences are <strong>not</strong> explained by the bundled CPU family - the SIO is board logic. But a BIOS version change can still rewrite the tables, so compare the BIOS version first.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="power-delivery.html"><code>power-delivery.md</code></a> - the board power sequencing and GPIO modules overlap with the SIO path.</li>
+<li><a href="memory-training.html"><code>memory-training.md</code></a> - the DRAM side, and the companion comparison script.</li>
+<li><a href="tools.html"><code>tools.md</code></a> - <code>sio-mem-compare.py</code>.</li>
+<li><a href="firmware-map.html"><code>firmware-map.md</code></a> - full image layout.</li>
+</ul>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="firmware-map.html"><span class="related-title">Firmware map</span><span class="related-sum">The full 16 MiB layout: FVs, PSP/BIOS directories, microcode, NVAR.</span></a>
+<a class="related-card" href="power-delivery.html"><span class="related-title">Power delivery</span><span class="related-sum">CPU/SoC VRM, DLDOs, DRAM rails and board sequencing in firmware.</span></a>
+<a class="related-card" href="memory-training.html"><span class="related-title">Memory training</span><span class="related-sum">The DRAM init and PMU training pipeline, from SPD to APOB.</span></a>
+<a class="related-card" href="tools.html"><span class="related-title">Tools</span><span class="related-sum">Every script and driver: usage, inputs, outputs and caveats.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="power-delivery.html"><span>Previous</span>Power delivery</a><a class="next" href="memory-training.html"><span>Next</span>Memory training</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#what-super-io-covers-here">What &quot;Super I/O&quot; covers here</a></li>
+<li class="lvl2"><a href="#gen-2-sio-module-inventory">Gen-2 SIO module inventory</a></li>
+<li class="lvl2"><a href="#how-the-sio-is-actually-accessed">How the SIO is actually accessed</a></li>
+<li class="lvl2"><a href="#what-this-proves-and-does-not-prove">What this proves and does not prove</a></li>
+<li class="lvl2"><a href="#comparing-with-the-older-mule-uefi">Comparing with the older mule UEFI</a></li>
+<li class="lvl2"><a href="#related">Related</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firmware map · M715q firmware notes</title>
+<meta name="description" content="The full 16 MiB layout: FVs, PSP/BIOS directories, microcode, NVAR.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a class="active" href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Advanced: firmware internals</span> <span>/</span> <span aria-current="page">Firmware map</span></nav>
+<article class="prose">
+<h1 id="m715q-firmware-map-m1xkt41a-16-mib">M715q firmware map (M1XKT41A, 16 MiB)</h1>
+<p>Source: <code>donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom</code> (verified against Lenovo's official M1XKT41A capsule <code>IMAGEM1X.rom</code>; all static content byte-identical). Tools: UEFIExtract NE alpha 75, pspTool 3.8.</p>
+<p><strong>AGESA: <code>AGESA!V9 RavenPI-FP5-AM4 1.1.0.2</code></strong> (FET 0x20000) — Zen1/Zen+ family. Platform-variant PEI modules present: <strong>RV</strong> (Raven/Ryzen 2000 APU), <strong>ZP</strong> (Zeppelin/Zen1 desktop), <strong>CZ</strong> (Carrizo), <strong>SM</strong> (Stoney), <strong>BR</strong> (Bristol). <strong>No Matisse (MTS) or Cezanne modules.</strong></p>
+<h2 id="top-level-flash-layout">Top-level flash layout</h2>
+<table>
+<thead>
+<tr>
+<th>Range</th>
+<th>Size</th>
+<th>Content</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0x000000–0x037000</td>
+<td>220 KiB</td>
+<td>Padding (all FF)</td>
+<td>free space before NVRAM</td>
+</tr>
+<tr>
+<td>0x037000–0x057000</td>
+<td>128 KiB</td>
+<td>FV <code>FA4974FC-…</code> #0</td>
+<td>AMI NVAR store #1</td>
+</tr>
+<tr>
+<td>0x057000–0x077000</td>
+<td>128 KiB</td>
+<td>FV <code>FA4974FC-…</code> #1</td>
+<td>AMI NVAR store #2</td>
+</tr>
+<tr>
+<td>0x077000–0x0A8000</td>
+<td>196 KiB</td>
+<td>Padding</td>
+<td>up to PSP directory</td>
+</tr>
+<tr>
+<td>0x0A8000–0x167FFF</td>
+<td>PSP secure region</td>
+<td>PSP dir 0/1 + keys, recovery BL, SMU FW, ABLs, SEC gasket</td>
+<td>see PSP tables</td>
+</tr>
+<tr>
+<td>0x168000–0x187FFF</td>
+<td>$BHD BIOS directory</td>
+<td>public key, APCB, BIOS RTM, PMU, L2 ptr</td>
+<td></td>
+</tr>
+<tr>
+<td>0x188000–0x267FFF</td>
+<td>PSP dir 3 + SMU FW + ABL0–6</td>
+<td>secondary PSP chain</td>
+<td></td>
+</tr>
+<tr>
+<td>0x268000–0x2F6FFF</td>
+<td>PSP bootloader, trusted OS, SMU FWs, AGESA resume FW, S3 NV</td>
+<td>dir 0 payloads</td>
+<td></td>
+</tr>
+<tr>
+<td>0x2F7000–0x347FFF</td>
+<td>Padding</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>0x348000–0x477FFF</td>
+<td>$PL2 (PSP dir 2) + trusted OS, SMU, trustlets, ABL0–6</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>0x478000–0x497FFF</td>
+<td>$BL2 (BIOS dir L2) + APCB×2, APCB_COPY×2, microcode×4, PMU, MCE data</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>0x498000–0x5F8BFF</td>
+<td>$PL2 (PSP dir 4) + BL, OS, SMU, ABL0–6, driver entries</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>0x5F8C00–0x5FA57F</td>
+<td>2 × microcode patch (0xC80 each, spaced)</td>
+<td>not referenced by directory</td>
+<td></td>
+</tr>
+<tr>
+<td>0x5FA580–0x607000</td>
+<td>Padding</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>0x607000–0xCFA000</td>
+<td><strong>Main DXE FV</strong> <code>4F1C52D3-D824-4D2A-A2F0-EC40C23C5916</code></td>
+<td>7.3 MB, contains nested FV <code>5C60F367-…</code> with all DXE/SMM drivers</td>
+<td></td>
+</tr>
+<tr>
+<td>0xCFA000–0xD00000</td>
+<td>Padding</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>0xD00000–0x1000000</td>
+<td><strong>PEI FV</strong> <code>61C0F511-A691-4F54-974F-B9A42172CE53</code></td>
+<td>3 MB; PEI modules; 0xFFF000 BIOS RTM firmware; tail holds PSP/fTPM NV</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><code>$BHD</code> entry 6 declares <code>BIOS @ 0xD00000, size 0x300000, dest 0x9D00000, reset image, copy image</code> → the PEI FV is the reset image the PSP copies to DRAM.</p>
+<h2 id="psp-directories-psptool-38">PSP directories (pspTool 3.8)</h2>
+<p>Directory 0 @ <code>0x0A8000</code> (generation None): AMD pubkey @0xA9000, PSP recovery BL @0xAA000, BIOS pubkey @0xB0000, PSP bootloader @0x268000, PSP trusted OS @0x284000, SMU offchip FW @0x270000/0x2A2000/0x2BE000/ 0x2E9000, AGESA resume FW @0x2B6000, BIOS RTM firmware @0xFFF000, PSP NV data @0x87000 (erased), S3 NV @0x2F6000.</p>
+<p>Directory 1 @ <code>0x0B8000</code> (Zen 1, secondary $PL2 @0x348000): PSP BL 0.9.0.55 @0x348400, recovery BL @0xB8700, <strong>SMU offchip FW 0.19.53.0</strong> @0xC5F00, OEM PSP pubkey @0xE3500, wrapped iKek, <strong>ABL0–6 18.1.25.30</strong> @0xE3A00–0x12BE00, SEC gasket 12.2.0.9 @0x12BE00.</p>
+<p>Directory 2 @ <code>0x348000</code> ($PL2): PSP BL, trusted OS 0.9.0.55 @0x355C00, SMU FW @0x397F00, OEM/SEC keys, boot-time trustlets @0x3B5D00, SMU FW2 @0x3DB400, DEBUG_UNLOCK @0x3DDD00, TOKEN_UNLOCK @0x3E0000 (erased), SEC gasket @0x3E1000, ABL0–6 @0x3E1D00–0x41F300.</p>
+<p>Directory 3 @ <code>0x188000</code> (Zen 1, secondary $PL2 @0x498000): recovery BL 0.8.0.37 @0x188700, SMU FW @0x195000, SMU FW2 @0x1B5000, ABL0–6 18.1.30.20 @0x1BB000–0x1F3F00.</p>
+<p>Directory 4 @ <code>0x498000</code> ($PL2): PSP BL, AMD pubkey @0x4A4D00, trusted OS 0.8.0.37 @0x4A5000, SMU FW @0x4B4300, trustlets @0x4D4700, SMU FW2 @0x4E7500, DEBUG_UNLOCK @0x4EBB00, DRIVER_ENTRIES @0x4EF000, ABL0–6 @0x503800–0x53C700.</p>
+<h2 id="bios-directories">BIOS directories</h2>
+<p>$BHD @ <code>0x168000</code> (L2 @0x478000): BIOS pubkey 5925 @0x168400, <strong>APCB</strong> @0x169000 and @0x16D000 (instances 0/1), <strong>APCB_COPY</strong> @0x171000 and @0x175000, APOB dest 0x4000000, BIOS reset image (0xD00000), <strong>PMU_CODE</strong> @0x179000/0x17D100, PMU_DATA @0x17CD00/ 0x181800.</p>
+<p>$BL2 @ <code>0x478000</code>: BIOS pubkey, APCB @0x479000/0x47D000, APCB_COPY @0x481000/0x485000, <strong>APOB_NV_COPY</strong> @0x258000, <strong>MICROCODE_PATCH ×4</strong> @0x489000/0x489D00/0x48AA00/0x48B700, PMU_CODE/DATA, CORE_MCE_DATA @0x495000.</p>
+<h2 id="microcode-patches">Microcode patches</h2>
+<table>
+<thead>
+<tr>
+<th>Offset</th>
+<th>Patch level</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0x489000</td>
+<td>0x8001213</td>
+<td>2017-12-05</td>
+</tr>
+<tr>
+<td>0x489D00</td>
+<td>0x8001136</td>
+<td>2018-01-18</td>
+</tr>
+<tr>
+<td>0x48AA00</td>
+<td>0x800100C</td>
+<td>2017-01-31</td>
+</tr>
+<tr>
+<td>0x48B700</td>
+<td>0x800002A</td>
+<td>2016-10-06</td>
+</tr>
+<tr>
+<td>0x5F8C00</td>
+<td>(same family, unreferenced copy)</td>
+<td></td>
+</tr>
+<tr>
+<td>0x5F9900</td>
+<td>(same family, unreferenced copy)</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>All are Zen1/Zen+ era (patch levels <code>0x08xxxxxx</code> = family 17h, dates 2016–2018); none is a Matisse or Cezanne patch. The donor image carries 21 patches including family 19h (<code>0x0Axxxxxx</code>) series.</p>
+<h2 id="key-modules">Key modules</h2>
+<p><strong>Graphics / display</strong> (headless question):</p>
+<ul>
+<li>PEI: <code>AmdNbioGfxRVPei</code> @0xDA4C08, <code>AmdCpmDisplayFeaturePeim</code> @0xE602E8</li>
+<li>DXE: <code>AmdNbioGfxRVDxe</code>, <code>AmdiGpuVgaControlDxe</code>, <code>AmdCpmDisplayFeatureDxe</code>, <code>GraphicsConsole</code>, <code>CsmVideo</code></li>
+<li>SMM: <code>AmdCpmDisplayFeatureSmm</code></li>
+<li>BDS hooks: <code>ConnectVgaConOut</code>, <code>AmiGopPolicyProtocolInsatll</code>, <code>FastbootConsoleCheck</code></li>
+<li>Setup HII options: <em>Primary Video Device</em>, <em>Enable Integrate Graphics Controller</em>, <em>IGD Video</em>, <em>IGD - AmdGop Output Priority</em>, <em>Remote Display Feature</em></li>
+</ul>
+<p><strong>Flash / update / security</strong>: <code>FlashDriver</code>, <code>FlashDriverSmm</code>, <code>SmiFlash</code>, <code>SmiFlashDxe</code>, <code>SmiFlash</code>, <code>ReFlash</code>, <code>ReFlashSmm</code>, <code>SecFlashUpdDXE</code>, <code>SecSMIFlash</code>, <code>EcSecureFlashPei</code>, <code>EcSecureFlashSmm</code>, <code>CapsuleRuntimeDxe</code>, <code>CapsuleSmi</code>, <code>CapsulePei</code>, <code>CapsuleX64</code>, <code>AmiCapsuleUpdateOnEsp</code>, <code>SecureBootDXE</code>.</p>
+<p><strong>SPI protection</strong>: <code>AmdSpiRomProtectDxe</code> (<code>C178E415-6E49-469A-B73D-F6C5EB4101EB</code>), <code>AmdSpiRomProtectPei</code> (<code>9D5FD24C-53DF-44AC-A336-B4879CDB29D9</code>, @0xE23018). The SMM variant <code>F2A29BBB-…</code> is <strong>not present</strong> in this image.</p>
+<p><strong>Lenovo</strong>: <code>LenovoEDU</code>, <code>LenovoSpecialSwSmi</code>, <code>LenovoAssetIDBloc6/7</code>.</p>
+<p><strong>Platform variants</strong> in PEI: RV (Raven), ZP (Zeppelin), CZ (Carrizo), SM (Stoney), BR (Bristol) for CCX, NBIO, FCH, memory, PCIe, SMU, and CBS setup (<code>CbsBasePeiRV</code>, <code>CbsBasePeiZP</code>).</p>
+<h2 id="nvar-regions">NVAR regions</h2>
+<p>FV #0/#1 (0x37000–0x77000) are AMI NVAR variable stores: Setup, SecureBoot db/dbx/KEK/PK, boot order, DMI arrays, TPM state, memory training info (<code>APOB_NV_COPY</code> @0x258000). These are per-machine and are the regions that differ from the factory capsule.</p>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="power-delivery.html"><span class="related-title">Power delivery</span><span class="related-sum">CPU/SoC VRM, DLDOs, DRAM rails and board sequencing in firmware.</span></a>
+<a class="related-card" href="superio.html"><span class="related-title">Super I/O</span><span class="related-sum">The IT8738 LPC Super I/O and its ACPI index/data access.</span></a>
+<a class="related-card" href="memory-training.html"><span class="related-title">Memory training</span><span class="related-sum">The DRAM init and PMU training pipeline, from SPD to APOB.</span></a>
+<a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="tools.html"><span>Previous</span>Tools</a><a class="next" href="power-delivery.html"><span>Next</span>Power delivery</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#top-level-flash-layout">Top-level flash layout</a></li>
+<li class="lvl2"><a href="#psp-directories-psptool-38">PSP directories (pspTool 3.8)</a></li>
+<li class="lvl2"><a href="#bios-directories">BIOS directories</a></li>
+<li class="lvl2"><a href="#microcode-patches">Microcode patches</a></li>
+<li class="lvl2"><a href="#key-modules">Key modules</a></li>
+<li class="lvl2"><a href="#nvar-regions">NVAR regions</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

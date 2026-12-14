@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Porting strategy · M715q firmware notes</title>
+<meta name="description" content="How the firmware is ported, step by step, and how failures look.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a class="active" href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>The project</span> <span>/</span> <span aria-current="page">Porting strategy</span></nav>
+<article class="prose">
+<h1 id="firmware-porting-guide--grafting-am4-cpu-support-into-a-lenovo-oem-image">Firmware porting guide — grafting AM4 CPU support into a Lenovo OEM image</h1>
+<p>The strategy in one sentence: <strong>AMD blobs move, Lenovo guts stay.</strong></p>
+<ul>
+<li>AMD-signed and board-agnostic (safe to swap): PSP firmware, SMU firmware, CPU microcode, AGESA PEI/DXE modules, GOP/VBIOS.</li>
+<li>Board-specific (never replace): Super I/O init, fan control, power sequencing, Setup/HII, SMC — anything Lenovo wrote.</li>
+</ul>
+<h2 id="tooling">Tooling</h2>
+<ul>
+<li><strong>UEFITool NE (A58 branch)</strong> — open FVs, replace FFS modules by GUID, repack FVs</li>
+<li><strong>PSPTool</strong> — parse PSP directory tables and PSP/SMU blobs (better than UEFITool for the AMD firmware volume)</li>
+<li><strong>flashrom</strong> — dumping and in-OS flashing</li>
+<li>AMI module extraction (e.g. <code>UEFITool</code> extract + LZMA decompress) to inspect compressed modules</li>
+</ul>
+<h2 id="phase-1--firmware-archaeology">Phase 1 — firmware archaeology</h2>
+<ol type="1">
+<li>Open the stock dump and the donor ROM side by side in UEFITool.</li>
+<li>Inventory, for both:
+<ul>
+<li>FV layout (sizes, free space)</li>
+<li>PSP directory entries and versions (PSPTool)</li>
+<li>AGESA PEI/DXE module GUIDs and versions</li>
+<li>Microcode FFS files (per CPU family)</li>
+<li>Lenovo-specific DXEs (search strings: Nuvoton/ITE, SMC, fan, Setup)</li>
+</ul></li>
+<li>Note the AGESA module dependency graph — newer AGESA DXEs often need new PEI modules; partial grafts fail when module A (new) imports a protocol from module B (old, absent).</li>
+<li>Document everything; version strings are usually inside LZMA-compressed modules, so decompress before grepping.</li>
+</ol>
+<h2 id="phase-2--matisse-3600-port-comboam4v1">Phase 2 — Matisse (3600) port, ComboAM4v1</h2>
+<ol type="1">
+<li>Donor: any retail B350 BIOS with Matisse support (all major vendors shipped one).</li>
+<li>Extract: Matisse microcode, updated PSP directory blobs, SMU firmware, ComboAM4 PI 1.0.0.3+ AGESA DXE/PEI modules.</li>
+<li>Replace corresponding modules in the Lenovo image by GUID match with UEFITool; insert genuinely new modules where needed.</li>
+<li>If FV space runs short, strip Bristol-Ridge-only microcode or other unused Lenovo modules and repack.</li>
+<li>Flash externally for the first image (the stock SPI lock prevents in-OS writes — see "SPI access lock" below), reboot, and classify headless boot signals (see <code>hardware-bringup.md</code>). In-OS flashing is the fast loop only after the <code>AmdSpiRomProtect</code> modules are stripped.</li>
+</ol>
+<p>Known failure signatures and what they mean:</p>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hang in PEI (no NIC, no USB, no beep after beep-free start)</td>
+<td>memory training / IOD init — try a single JEDEC stick first</td>
+</tr>
+<tr>
+<td>No POST at all, instant dead</td>
+<td>PSP version mismatch — PSP directory blobs not fully swapped</td>
+</tr>
+<tr>
+<td>NIC links but no boot / DXE hang</td>
+<td>Lenovo SIO/SMC module calling an old AGESA interface</td>
+</tr>
+</tbody>
+</table>
+<h2 id="phase-3--cezanne-5600g-port-comboam4v2">Phase 3 — Cezanne (5600G) port, ComboAM4v2</h2>
+<ol type="1">
+<li>Donor: ASRock AB350M-HDV BIOS 10.50 (<code>donors/</code>) — official, non-beta, proves Cezanne on B350 silicon is firmware-only viable.</li>
+<li>Extract: entire ComboAM4v2 AGESA FV set + matching PSP directory + SMU firmware + Cezanne microcode + <strong>GOP/VBIOS</strong> (the 5600G's display comes from the iGPU; the stock image carries Raven-Ridge-era GOP).</li>
+<li>Graft as in Phase 2, keeping every Lenovo board-specific module.</li>
+<li>Expected pain point: Lenovo DXEs importing protocols from old AGESA modules whose GUIDs/versions changed in v2. Fix by updating the Lenovo modules' dependencies or hex-patching version checks. Budget many iterations.</li>
+<li>fTPM: old fTPM firmware hangs Zen 3 — swap the fTPM blob from the donor or disable TPM in setup.</li>
+<li>If memory training fails persistently, make sure the donor's memory-init PEI module was brought over too — Cezanne's IOD trains RAM differently from Picasso.</li>
+</ol>
+<p>Alternative direction (usually worse, keep as fallback): start from the ASRock image and inject Lenovo's board-specific modules into it.</p>
+<h2 id="spi-access-lock-applies-to-every-flash-step-below">SPI access lock (applies to every flash step below)</h2>
+<p>The stock Lenovo BIOS locks in-OS SPI access via AGESA <code>AmdSpiRomProtect</code> (verified: <code>SPI_Cntrl0 = 0x4f0c2105</code>, both RomEn bits cleared each boot). Practical consequences:</p>
+<ul>
+<li>The <strong>first dump and first modded flash of any unit are external</strong> (clip / socketed chip). flashrom cannot read or write from the running OS until the protection modules are gone.</li>
+<li><strong>The first modded build must strip the <code>AmdSpiRomProtect</code> modules</strong> (the DXE and PEI ones in this image; GUIDs and the SMM caveat in <code>docs/hardware-bringup.md</code> §3b). Once a protection-stripped image is installed, <code>flashrom -w build.rom</code> over SSH becomes the primary fast iteration loop; the clip demotes to recovery-only.</li>
+<li>Lenovo's own flash tool still works on stock BIOS because it uses signed SMM/capsule paths — but it can only install Lenovo-signed images, not modded ones.</li>
+</ul>
+<h2 id="flash-capacity">Flash capacity</h2>
+<p>16 MB is enough. The ASRock donor with full ComboAM4v2 support is a 16 MB image, and grafting swaps modules within existing FV space. Only repack or strip modules if a graft genuinely overflows. A pin-compatible 32 MB chip (W25Q256) with a patched SPI descriptor is a last-resort expansion.</p>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
+<a class="related-card" href="build-history.html"><span class="related-title">Build history</span><span class="related-sum">Every built image v1-v7 and what it changed.</span></a>
+<a class="related-card" href="compatibility.html"><span class="related-title">Hardware &amp; compatibility</span><span class="related-sum">Machine types, preparing a mule, flashing, and power targets.</span></a>
+<a class="related-card" href="firmware-map.html"><span class="related-title">Firmware map</span><span class="related-sum">The full 16 MiB layout: FVs, PSP/BIOS directories, microcode, NVAR.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="recovery.html"><span>Previous</span>Recovery</a><a class="next" href="modding-plan.html"><span>Next</span>Modding plan</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#tooling">Tooling</a></li>
+<li class="lvl2"><a href="#phase-1--firmware-archaeology">Phase 1 — firmware archaeology</a></li>
+<li class="lvl2"><a href="#phase-2--matisse-3600-port-comboam4v1">Phase 2 — Matisse (3600) port, ComboAM4v1</a></li>
+<li class="lvl2"><a href="#phase-3--cezanne-5600g-port-comboam4v2">Phase 3 — Cezanne (5600G) port, ComboAM4v2</a></li>
+<li class="lvl2"><a href="#spi-access-lock-applies-to-every-flash-step-below">SPI access lock (applies to every flash step below)</a></li>
+<li class="lvl2"><a href="#flash-capacity">Flash capacity</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

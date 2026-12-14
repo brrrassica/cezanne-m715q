@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modding plan · M715q firmware notes</title>
+<meta name="description" content="What to excise and insert, module correspondence, and risks.">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a class="active" href="modding-plan.html">Modding plan</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>The project</span> <span>/</span> <span aria-current="page">Modding plan</span></nav>
+<article class="prose">
+<h1 id="m715q-porting-plan-excision-and-insertion-points">M715q porting plan: excision and insertion points</h1>
+<p>Target: Lenovo M715q (B350-class, 16 MiB, PSP Zen1 generation, AGESA <code>RavenPI-FP5-AM4 1.1.0.2</code>) adapted to Matisse (Ryzen 3600, headless) and Cezanne (5600G) using donor firmware. All offsets refer to <code>m1xkt41a-stock.rom</code>; see <code>docs/firmware-map.md</code> for the full map.</p>
+<h2 id="1-excision-targets">1. Excision targets</h2>
+<table>
+<thead>
+<tr>
+<th>Target</th>
+<th>GUID / location</th>
+<th>Evidence</th>
+<th>Purpose</th>
+<th>Risk</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AmdSpiRomProtectDxe</code></td>
+<td><code>C178E415-6E49-469A-B73D-F6C5EB4101EB</code>, main DXE FV</td>
+<td>named in report/guids.csv</td>
+<td>unlocks SPI writes from OS (SPI_Cntrl0)</td>
+<td>low; ASRock X300 precedent</td>
+</tr>
+<tr>
+<td><code>AmdSpiRomProtectPei</code></td>
+<td><code>9D5FD24C-53DF-44AC-A336-B4879CDB29D9</code> @0xE23018</td>
+<td>raw GUID in PEI FV</td>
+<td>same, earlier phase</td>
+<td>low</td>
+</tr>
+<tr>
+<td><code>AmdSpiRomProtect</code> (SMM)</td>
+<td><code>F2A29BBB-…</code></td>
+<td><strong>not present</strong> in this image</td>
+<td>n/a</td>
+<td>none</td>
+</tr>
+<tr>
+<td>Secure-flash chain</td>
+<td><code>SecFlashUpdDXE</code>, <code>EcSecureFlashPei/Smm</code>, <code>SecSMIFlash</code>, <code>SmiFlash(Dxe)</code>, <code>ReFlash(Smm)</code>, <code>FlashDriver(Smm)</code>, <code>CapsuleRuntimeDxe</code>, <code>CapsuleSmi</code>, <code>CapsulePei</code>, <code>CapsuleX64</code>, <code>AmiCapsuleUpdateOnEsp</code></td>
+<td>module inventory; see §1b</td>
+<td>would reject unsigned capsule updates</td>
+<td>medium: not needed while flashing externally; disable checks, do not remove SPI driver</td>
+</tr>
+<tr>
+<td>Lenovo modules</td>
+<td><code>LenovoEDU</code>, <code>LenovoSpecialSwSmi</code>, <code>LenovoAssetIDBloc6/7</code></td>
+<td>module inventory + <code>LEM*</code> NVARs</td>
+<td>vendor hooks, possibly update/EDU gating</td>
+<td>low–medium</td>
+</tr>
+</tbody>
+</table>
+<h3 id="1b-where-the-signature-verification-actually-is">1b. Where the signature verification actually is</h3>
+<ul>
+<li><code>SecFlashUpdDXE</code> (GUID <code>AD3D267D-50E1-4B94-95D3-1025EF5B8391</code>) contains <strong>no crypto code</strong>: no SHA-256/SHA-1/SM3 constants, no PKCS#1 digest info, no RSA exponent fingerprint. Strings are only <code>AmiFlashUpd</code> and <code>CapsuleUpdateData</code>. It stages the capsule and delegates.</li>
+<li>Its FFS dependency section is a single PUSH expression on <code>13A3F0F6-264A-3EF0-F2E0-DEC512342F34</code> (UEFI dependency parser output), a protocol present in most DXE modules (AMI common infrastructure, not a crypto protocol).</li>
+<li><code>SecurityStubDxe</code> is the UEFI image-authentication consumer: it references <code>EFI_SECURITY_ARCH_PROTOCOL</code> (<code>A46423E3-4617-49F1-B9FF-D1BFA9115839</code>) and <code>EFI_SECURITY2_ARCH_PROTOCOL</code> (<code>94AB2F58-1438-4EF1-9152-18941A3A0E68</code>).</li>
+<li>Crypto fingerprints were found in <code>CryptoSMM</code> (SHA-256 K constants and RSA exponent 0x10001) and <code>ReFlash</code> (RSA exponent 0x10001). So the cryptographic verification involved in the secure-flash path lives in the SMM chain, not in <code>SecFlashUpdDXE</code>.</li>
+<li>Lenovo's own signing of BIOS update packages is also enforced Windows-side: the official package ships <code>wflash2.exe</code> and Lenovo's <code>LeCrud64.sys</code> update driver.</li>
+<li>Practical consequence: external clip programming bypasses all of this. For in-OS updates after the first modded image, the excision set is <code>SmiFlash</code> / <code>SecSMIFlash</code> / <code>ReFlash(Smm)</code> / <code>CapsuleSmi</code> / the <code>CryptoSMM</code> verification call sites, not <code>AmdSpiRomProtect</code> alone.</li>
+</ul>
+<h2 id="2-insertion-targets-for-the-new-agesa-packages">2. Insertion targets for the new AGESA packages</h2>
+<p>The donor (<code>AB35HDV10.50</code>, Zen 3 PSP generation, Cezanne-capable) carries a newer AGESA with Matisse and Cezanne support. Layering, least to most risky:</p>
+<p><strong>Layer A — BIOS region only (do first):</strong></p>
+<ol type="1">
+<li><strong>APCB / APCB_COPY</strong> in the BIOS L2 directory ($BL2 @0x478000): @0x479000, 0x47D000, 0x481000, 0x485000. Memory configuration (DRAM timings, topology). Must match the donor AGESA version.</li>
+<li><strong>Microcode patches</strong>: 4 slots in $BL2 (@0x489000–0x48B700) plus the 2 unreferenced copies @0x5F8C00/0x5F9900. Insert Matisse (0x800820B/…) and Cezanne (0xA00F00/…) patches; drop unused Zen1 ones only if space is tight.</li>
+<li><strong>AGESA PEI modules</strong> in the PEI FV (0xD00000–0x1000000): replace the RV-specific set (<code>AmdCcxZenRvPei</code>, <code>AmdNbioBaseRVPei</code>, <code>AmdNbioPcieRVPei</code>, <code>AmdNbioGfxRVPei</code>, <code>AmdFabricRvPei</code>, <code>AmdSocAm4RvPei</code>, <code>CbsBasePeiRV</code>, <code>AmdCpmOemRvInitPeim</code>, <code>SbSocRavenPei</code>, <code>AmdMemSmbiosV2RvPei</code>, …) with the donor's equivalents (donor carries RV, ZP, RN, SSP, CZN, MTS variants). Keep Lenovo's FCH/SIO/fan modules (<code>FchTaishan*</code>, <code>IT8738PeiInit</code>, <code>OemUsbPortMapPei</code>, <code>OemPei</code>). Note: in this image <code>CZ</code> = Carrizo and <code>ZP</code> = Zeppelin; the donor's <code>Czn</code> = Cezanne and <code>Mts</code> = Matisse.</li>
+<li><strong>AGESA DXE modules</strong> in the main DXE FV: <code>AmdCcxZenRvDxe</code>, <code>AmdNbioBaseRVDxe</code>, <code>AmdNbioGfxRVDxe</code>, <code>AmdFabricRvDxe</code>, <code>AmdMemS3CzDxe</code>, <code>AmdMemSmbiosV2RvDxe</code>, <code>GnbRavenRouting</code>, … → donor ZP variants. <code>GnbBristolRouting</code>/<code>GnbSummitRouting</code> are for other SoCs and can stay.</li>
+<li><strong>PMU_CODE / PMU_DATA</strong> ($BHD and $BL2) and <strong>CORE_MCE_DATA</strong> @0x495000 from donor.</li>
+<li><strong>Setup HII defaults</strong> (NVAR StdDefaults/MfgDefaults): set primary video to <em>PEG</em>/<em>Auto</em>, disable <em>Integrate Graphics Controller</em>, and raise any CPU-support cap.</li>
+</ol>
+<p>Status: layers A1–A4 are built as <code>roms/m715q-agesa-transplant-v3.rom</code> (AGESA volumes) and A1/A2 as <code>v4</code>–<code>v6</code> ($BL2 microcode, optional APCB); see <code>docs/transplant-log.md</code>. Nothing is boot-tested.</p>
+<p><strong>Layer B — PSP directory blobs (test only on the mule):</strong> 7. <strong>SMU offchip firmware</strong> (dirs 1/2/3/4) and <strong>ABL0–6</strong>: these are the Zen1-generation ABLs (18.1.25.30 / 18.1.30.20). The donor's Zen3-generation ABL/SMU are structurally different (different PSP ID, different directory layout). 8. <strong>PSP trusted OS / boot time trustlets</strong>: only if Layer B boots.</p>
+<h3 id="2b-module-correspondence-lenovo-m1xkt41a--asrock-ab350m-hdv-1050">2b. Module correspondence (Lenovo M1XKT41A ↔︎ ASRock AB350M-HDV 10.50)</h3>
+<p>Regenerate with <code>tools/module-compare.py &lt;lenovo-dump&gt; &lt;donor-dump&gt;</code>. 93 AGESA modules match by name <strong>and GUID</strong> (same module slot → replaceable in place). Representative rows (sizes in hex bytes):</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>GUID (both)</th>
+<th>Lenovo</th>
+<th>Donor</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AmdCcxZenRvPei</code></td>
+<td><code>D3A6CF7C-…</code></td>
+<td>3C4E</td>
+<td>3526</td>
+<td>replace RV→ZP/CZN content</td>
+</tr>
+<tr>
+<td><code>AmdNbioGfxRVPei</code></td>
+<td><code>D0FF5E04-…</code></td>
+<td>609E</td>
+<td>457E</td>
+<td>headless-critical</td>
+</tr>
+<tr>
+<td><code>AmdNbioBaseRVPei</code></td>
+<td><code>F95754C4-…</code></td>
+<td>71DE</td>
+<td>5AC2</td>
+<td>replace</td>
+</tr>
+<tr>
+<td><code>AmdNbioPcieRVPei</code></td>
+<td><code>2B9E5A05-…</code></td>
+<td>B7BE</td>
+<td>B656</td>
+<td>replace</td>
+</tr>
+<tr>
+<td><code>AmdFabricRvPei</code></td>
+<td><code>09DF88E2-…</code></td>
+<td>68C2</td>
+<td>4156</td>
+<td>replace</td>
+</tr>
+<tr>
+<td><code>CbsBasePeiRV</code></td>
+<td><code>045E78D8-…</code></td>
+<td>215A</td>
+<td>2D22</td>
+<td>replace</td>
+</tr>
+<tr>
+<td><code>CbsSetupDxeRV</code></td>
+<td><code>3E7788CA-…</code></td>
+<td>1A27E</td>
+<td>1E7F2</td>
+<td>replace</td>
+</tr>
+<tr>
+<td><code>AmdCpmDisplayFeaturePeim</code></td>
+<td><code>DE3E049C-…</code></td>
+<td>4BA</td>
+<td>57A</td>
+<td>headless-critical</td>
+</tr>
+</tbody>
+</table>
+<p>Donor-only modules (must be <strong>inserted</strong>; Lenovo has nothing equivalent):</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>GUID</th>
+<th>Size</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AmdSocAm4CznPei</code> / <code>Dxe</code></td>
+<td><code>F0F1C259-…</code> / <code>947B9E77-…</code></td>
+<td>830A / 2626</td>
+<td>Cezanne SoC init</td>
+</tr>
+<tr>
+<td><code>AmdSocAm4MtsPei</code> / <code>Dxe</code></td>
+<td><code>D952A0C4-…</code> / <code>CB9B43DD-…</code></td>
+<td>92DA / 25E6</td>
+<td>Matisse SoC init</td>
+</tr>
+<tr>
+<td><code>AmdCcxZen3CznPei</code> / <code>Dxe</code></td>
+<td><code>52978AFB-…</code> / <code>56AA1233-…</code></td>
+<td>496A / D91E</td>
+<td>Cezanne CCX</td>
+</tr>
+<tr>
+<td><code>AmdCcxZen3Pei</code> / <code>Dxe</code> / <code>Smm</code></td>
+<td><code>E947CBDB-…</code> / <code>B342BEBB-…</code> / <code>61631080-…</code></td>
+<td>4962 / DB56 / 26CE</td>
+<td>Zen3 CCX</td>
+</tr>
+<tr>
+<td><code>AmdGfxInitPei</code> / <code>AmdGopDriver</code></td>
+<td><code>E847BD26-…</code> / <code>F922DD8D-…</code></td>
+<td>215E / 5EF5</td>
+<td>graphics init/GOP (headless relevance)</td>
+</tr>
+<tr>
+<td><code>AmdNbioBaseSspPei</code></td>
+<td><code>A67A75D2-…</code></td>
+<td>754E</td>
+<td>Zen2/3 NBIO</td>
+</tr>
+<tr>
+<td><code>AmdPspDxeV2Zp</code></td>
+<td><code>ED8FD9DC-…</code></td>
+<td>9276</td>
+<td>PSP DXE</td>
+</tr>
+</tbody>
+</table>
+<p>Lenovo-only modules (candidates to <strong>remove</strong> to free space, except where they are board glue):</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>GUID</th>
+<th>Size</th>
+<th>Note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>AmdSpiRomProtectDxe</code> / <code>Pei</code></td>
+<td><code>C178E415-…</code> / <code>9D5FD24C-…</code></td>
+<td>1262 / 3A6</td>
+<td>remove (SPI unlock)</td>
+</tr>
+<tr>
+<td><code>AmdMemCzPei</code>, <code>AmdMemS3CzDxe</code>, <code>AmdNbioBaseCZ*</code></td>
+<td>various</td>
+<td></td>
+<td>Carrizo (CZ) leftovers</td>
+</tr>
+<tr>
+<td><code>AmdPspDxeV1</code>, <code>AmdPspPeiV1</code>, <code>AmdPspSmmV1</code>, <code>AmdPspP2CmboxV1</code></td>
+<td>various</td>
+<td></td>
+<td>Zen1 PSP drivers</td>
+</tr>
+<tr>
+<td><code>AmdCcxXv*</code>, <code>AmdUnbXv*</code>, <code>AmdSsdtPpcvOverride</code>, <code>AmdiGpuVgaControlDxe</code></td>
+<td>various</td>
+<td></td>
+<td>Zen1-specific/display</td>
+</tr>
+</tbody>
+</table>
+<h2 id="3-headless-no-igpu-plan">3. Headless (no iGPU) plan</h2>
+<p>With a Ryzen 3600 there is no display engine at all and the M715q's DP/HDMI outputs are wired to the APU socket, so headless is the only mode. The places that would refuse to POST without an iGPU:</p>
+<table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Module</th>
+<th>Offset</th>
+<th>Why it can halt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PEI</td>
+<td><code>AmdNbioGfxRVPei</code></td>
+<td>@0xDA4C08</td>
+<td>runs <code>GfxIntegratedEnumerateAllConnectors</code> / <code>GfxIntInfoTableInitRV</code> unconditionally on the Raven path; a Matisse CPU has no GFX DDI to enumerate</td>
+</tr>
+<tr>
+<td>PEI</td>
+<td><code>AmdCpmDisplayFeaturePeim</code></td>
+<td>@0xE602E8</td>
+<td>display feature init</td>
+</tr>
+<tr>
+<td>DXE</td>
+<td><code>AmdNbioGfxRVDxe</code>, <code>AmdiGpuVgaControlDxe</code>, <code>AmdCpmDisplayFeatureDxe</code></td>
+<td>main FV</td>
+<td>VBIOS/GOP publishing for the APU</td>
+</tr>
+<tr>
+<td>DXE</td>
+<td><code>GraphicsConsole</code> + BDS <code>ConnectVgaConOut</code>, <code>AmiGopPolicyProtocolInsatll</code>, <code>FastbootConsoleCheck</code></td>
+<td>main FV</td>
+<td>no GOP → no ConOut device</td>
+</tr>
+<tr>
+<td>Setup</td>
+<td><em>Primary Video Device</em>, <em>Enable Integrate Graphics Controller</em>, <em>IGD Video</em>, <em>IGD - AmdGop Output Priority</em></td>
+<td>Setup HII</td>
+<td>default may force IGD</td>
+</tr>
+</tbody>
+</table>
+<p>Plan: replace the RV graphics PEI/DXE set with the donor's ZP handling (which on a B350 board must POST a 3600 with no iGPU), force primary video to PEG/Auto, and enable a fallback console (serial or the <em>Remote Display Feature</em> COM port) so a missing GOP cannot stop POST. The M715q has an optional serial header; wire it on the mule for evidence collection.</p>
+<h2 id="4-cpu-support-gating-located-evidence">4. CPU support gating (located evidence)</h2>
+<ul>
+<li><strong>Microcode table</strong> ($BL2 entries 8–11 @0x489000/0x489D00/0x48AA00/0x48B700 plus unreferenced copies @0x5F8C00/0x5F9900): 6 AMD patches, all patch levels <code>0x08xxxxxx</code> (family 17h, Zen1/Zen+) with dates 2016–2018. None for Matisse (17h/71h) or Cezanne (19h/50h).</li>
+<li><strong>Donor cross-check</strong> (<code>AB35HDV10.50</code>, 21 patch blobs): includes <code>0x0Axxxxxx</code> series (<code>0x0a500014</code>, <code>0x0a201213</code>, … = family 19h) and newer <code>0x08xxxxxx</code> series, consistent with a Cezanne-capable package.</li>
+<li><strong>AGESA identity</strong>: <code>AmdVersionPei</code> contains only <code>RavenPI-FP5-AM4 1.1.0.2</code>. PEI FV has RV/ZP/CZ/SM/BR variants, none for MTS/CZN.</li>
+<li><strong>Setup</strong>: the CPU page is the Raven build (<code>Module Version: RavenCpu %s</code>, UTF-16 at offset 0x1C388 in the Setup PE32). CPU-related items are informational (<em>CPU Type</em>, <em>CPU Core Count</em>, <em>CPU Brand String</em>, <em>CPU Speed</em>) plus <em>Core Performance Boost</em>; <strong>no supported-CPU list or downcore/blacklist control</strong> exists. <code>SetupCpuFeatures</code> NVAR is a 7-byte feature bitfield (<code>00 00 00 01 01 00 01</code>), not a CPU list.</li>
+<li><strong>CpuPei</strong> (PEI FV): topology code with family 15h/17h branches; its only <code>hlt</code> (TE offset 0x1A84) parks APs based on the APIC BSP bit (<code>MSR 0x1B</code> bit 8), not a CPU blacklist.</li>
+<li><strong>Peripheral gating</strong>: no blacklist found either. Setup exposes only normal controls (<em>Pcie Port Control</em>, <em>PCIe Speed Power Policy</em>, <em>NB PCIe Slot Video</em>, GEN1/GEN2, <em>Onboard PCIE LAN PXE ROM</em>); port configuration comes from APCB and the RV PCIe modules (<code>AmdNbioPcieRVPei</code>) plus Lenovo's <code>OemUsbPortMapPei</code>.</li>
+<li><strong>Conclusion</strong>: there is no Lenovo CPU blacklist to excise. The gate is capability: AGESA package version + microcode + PSP ABL/SMU. Porting = inserting the donor's AGESA/microcode (Layer A) rather than removing checks.</li>
+</ul>
+<h2 id="5-headless-post-halt-points-status">5. Headless-POST halt points (status)</h2>
+<p>Verified by inspection:</p>
+<ul>
+<li><code>AmdNbioGfxRVPei</code> (@0xDA4C08) runs <code>GfxIntegratedEnumerateAllConnectors</code> with <strong>no CPUID gate</strong> in its disassembly (no <code>cpuid</code> instruction; only display-path enumeration strings).</li>
+<li>BDS calls <code>ConnectVgaConOut</code> / <code>AmiGopPolicyProtocolInsatll</code> / <code>FastbootConsoleCheck</code>, i.e. console setup depends on a GOP.</li>
+</ul>
+<p>Unproven hypothesis: a hang when the Raven GFX path finds no display engine on a Matisse CPU. It can only be confirmed on the mule (serial header / beep codes). Mitigation is unchanged: donor ZP graphics modules, PEG/Auto primary video, serial fallback console.</p>
+<h2 id="6-risks">6. Risks</h2>
+<ul>
+<li><strong>PSP secure boot</strong>: PSP directories 1–4 are verified (AMD/OEM keys, <code>verified(1BB9/2793)</code>). The Lenovo OEM PSP key differs from the donor's OEM key unless both use the same AMD-issued key. A swapped ABL/SMU that fails verification gives a no-boot PSP. Layer A (BIOS region) is not PSP-verified as a whole but the BIOS RTM firmware @0xFFF000 is.</li>
+<li><strong>AGESA/APCB coupling</strong>: APCB must match the AGESA version; mismatched pairs give hangs in memory init.</li>
+<li><strong>Microcode/CPU ID table</strong>: Matisse/Cezanne must be listed in the donor AGESA's CPU tables; the M715q's CpuPei/SetupCpuFeatures must not filter.</li>
+<li><strong>Flash capacity</strong>: main DXE FV is 7.3 MB in a 16 MiB ROM; adding larger AGESA modules may require removing modules (e.g., unused SoC variants CZ/SM/BR).</li>
+</ul>
+<h2 id="7-verification-sequence-mule-only">7. Verification sequence (mule only)</h2>
+<ol type="1">
+<li>Dump mule stock, verify against official capsule (<code>tools/rom-check.py</code>).</li>
+<li>Layer A image → external clip flash → POST with a Bristol Ridge rescue CPU (A8-9600) first (proves image integrity), then 3600 headless.</li>
+<li>Serial/beep evidence at each stage; <code>psptool</code> on the image to confirm directory integrity after edits.</li>
+<li>Only after Layer A boots: Layer B ABL/SMU experiments.</li>
+</ol>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="porting.html"><span class="related-title">Porting strategy</span><span class="related-sum">How the firmware is ported, step by step, and how failures look.</span></a>
+<a class="related-card" href="build-history.html"><span class="related-title">Build history</span><span class="related-sum">Every built image v1-v7 and what it changed.</span></a>
+<a class="related-card" href="firmware-map.html"><span class="related-title">Firmware map</span><span class="related-sum">The full 16 MiB layout: FVs, PSP/BIOS directories, microcode, NVAR.</span></a>
+<a class="related-card" href="status.html"><span class="related-title">Status</span><span class="related-sum">What is done, what is unverified, and what is blocked.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="porting.html"><span>Previous</span>Porting strategy</a><a class="next" href="build-history.html"><span>Next</span>Build history</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#1-excision-targets">1. Excision targets</a></li>
+<li class="lvl3"><a href="#1b-where-the-signature-verification-actually-is">1b. Where the signature verification actually is</a></li>
+<li class="lvl2"><a href="#2-insertion-targets-for-the-new-agesa-packages">2. Insertion targets for the new AGESA packages</a></li>
+<li class="lvl3"><a href="#2b-module-correspondence-lenovo-m1xkt41a--asrock-ab350m-hdv-1050">2b. Module correspondence (Lenovo M1XKT41A ↔︎ ASRock AB350M-HDV 10.50)</a></li>
+<li class="lvl2"><a href="#3-headless-no-igpu-plan">3. Headless (no iGPU) plan</a></li>
+<li class="lvl2"><a href="#4-cpu-support-gating-located-evidence">4. CPU support gating (located evidence)</a></li>
+<li class="lvl2"><a href="#5-headless-post-halt-points-status">5. Headless-POST halt points (status)</a></li>
+<li class="lvl2"><a href="#6-risks">6. Risks</a></li>
+<li class="lvl2"><a href="#7-verification-sequence-mule-only">7. Verification sequence (mule only)</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>
