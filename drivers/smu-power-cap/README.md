@@ -14,6 +14,8 @@ verified on the mule.
 
 Build: `./build.sh` (clang + lld-link, no EDK2 needed).
 
-Injected into the v4 DXE volume with `tools/inject-driver.py`, which adds a
-new FFS file (DXE_DEPEX on the SmuServices protocol + PE32 + UI) and grows
-the LZMA section into the outer FV's free space.
+Injected into the DXE volume of the `v4`-based image
+`roms/m715q-agesa-transplant-v7.rom` with `tools/inject-driver.py`, which
+adds a new FFS file (DXE_DEPEX on the SmuServices protocol + PE32 + UI) and
+grows the LZMA section into the outer FV's free space. The driver is a
+no-op until a verified `SMU_PPT_MSG_ID` is set; see `docs/power-limit.md`.

@@ -42,8 +42,10 @@ The strategy in one sentence: **AMD blobs move, Lenovo guts stay.**
    UEFITool; insert genuinely new modules where needed.
 4. If FV space runs short, strip Bristol-Ridge-only microcode or other
    unused Lenovo modules and repack.
-5. Flash in-OS, reboot, classify headless boot signals (see
-   `hardware-bringup.md`).
+5. Flash externally for the first image (the stock SPI lock prevents in-OS
+   writes — see "SPI access lock" below), reboot, and classify headless boot
+   signals (see `hardware-bringup.md`). In-OS flashing is the fast loop only
+   after the `AmdSpiRomProtect` modules are stripped.
 
 Known failure signatures and what they mean:
 
@@ -83,8 +85,9 @@ Practical consequences:
 - The **first dump and first modded flash of any unit are external** (clip /
   socketed chip). flashrom cannot read or write from the running OS until
   the protection modules are gone.
-- **The first modded build must strip the three `AmdSpiRomProtect` modules**
-  (GUIDs in `docs/hardware-bringup.md`). Once a protected-stripped image is
+- **The first modded build must strip the `AmdSpiRomProtect` modules**
+  (the DXE and PEI ones in this image; GUIDs and the SMM caveat in
+  `docs/hardware-bringup.md` §3b). Once a protection-stripped image is
   installed, `flashrom -w build.rom` over SSH becomes the primary fast
   iteration loop; the clip demotes to recovery-only.
 - Lenovo's own flash tool still works on stock BIOS because it uses signed

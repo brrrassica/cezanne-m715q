@@ -6,14 +6,25 @@ stock dump `donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom`
 Donor tree: `/tmp/opencode/donor-map/AB35HDV10.50.dump` (regenerate with
 `uefiextract` on `donors/asrock-ab350m-hdv-10.50/AB35HDV10.50`).
 
+> **Base-image note:** the images below were built from the consensus
+> *dump*, which carries this unit's NVRAM/APOB. The donor README
+> (`donors/dumps/m715q-10vh-2400ge/README.md`) recommends the official
+> capsule `IMAGEM1X.rom` as the modding base because it has clean factory
+> NVRAM. The two differ only in per-machine regions (verified with
+> `tools/fvmap.py`), so the transplant results are not invalidated, but new
+> images should follow the capsule guidance unless a test specifically needs
+> the dump's NVRAM state.
+
 ## Tooling
 
-- `tools/ffs-replace.py` — replaces one FFS file inside an uncompressed FV,
-  keeping the slot size, padding with 0xFF, recomputing EDK2 header/data
-  checksums. Works for the PEI volume at 0xD00000.
-- DXE modules live inside a nested LZMA-compressed FV, so they need
-  decompress → replace → recompress → rebuild of the enclosing sections
-  (next step; not yet implemented).
+- `tools/ffs-replace.py` — replaces one FFS file inside an FV, keeping the
+  slot size, padding with 0xFF, recomputing EDK2 header/data checksums.
+  Works both on the uncompressed PEI volume at `0xD00000` and inside the
+  nested LZMA-compressed DXE volume (decompress → patch → recompress → pad
+  back to the original section size; first used for `v2`).
+- `tools/transplant.py` drives the full PEI + DXE rebuild (`v3`);
+  `tools/bl2-patch.py` handles `$BL2` (`v4`–`v6`); `tools/inject-driver.py`
+  adds the power-cap scaffold (`v7`). See `docs/tools.md`.
 
 ## v0
 
@@ -94,12 +105,19 @@ board's DRAM topology. v5/v6 are experiments, not expected to train
 memory correctly on the M715q. v4 keeps Lenovo APCB and only adds
 CPU-family microcode.
 
-## v7 (not built)
+## v7 (no-op driver scaffold, not a power cap)
 
-Requested: `v4` plus a hard 35 W power cap. Not built - the firmware has
-no stored power-limit value to patch, and the SMU firmware that enforces
-limits is signature-protected. See `docs/power-limit.md` for the
-evidence and for the runtime cap (`tools/power-cap.sh`).
+`roms/m715q-agesa-transplant-v7.rom`
+sha256 `16d8d22ec0b23eb21a080ecc998da03230e6f6eb460919c47d59ef86707566c4`
+
+Requested: `v4` plus a hard 35 W power cap. What exists is `v4` plus
+`drivers/smu-power-cap`, which locates the SmuServices protocol and then
+does nothing (`SMU_PPT_MSG_ID = 0`). A real cap was not built: the firmware
+has no stored power-limit value to patch, the SMU firmware that enforces
+limits is signature-protected, and a guessed message ID could hang the
+SMU. Flashing `v7` only tests the injection/LZMA-growth pipeline. See
+`docs/power-limit.md` for the evidence and for the runtime cap
+(`tools/power-cap.sh`).
 
 ## Lessons
 

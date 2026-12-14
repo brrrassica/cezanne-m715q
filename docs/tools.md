@@ -1,0 +1,266 @@
+# Tooling reference
+
+Everything in `tools/` and `drivers/smu-power-cap/`, what it does, and how to
+run it. All paths are relative to the repository root.
+
+The Python scripts are tracked without the executable bit, so invoke them as
+`python3 tools/<script>.py …` (or `chmod +x` your own copy). `power-cap.sh`
+and `tools/tests/test-power-cap.sh` are executable.
+
+## Quick map
+
+| Tool | One-liner | Touches hardware? |
+| --- | --- | --- |
+| `rom-check.py` | Sanity-check that a ROM is a plausible M715q image | no |
+| `fvmap.py` | List firmware volumes; attribute a diff between two ROMs to volumes | no |
+| `fv-validate.py` | Strict structural validation of an FV file | no |
+| `module-compare.py` | Compare AGESA/CBS module inventories between two UEFIExtract trees | no |
+| `ffs-assemble.py` | Build a full FFS file from a UEFIExtract module tree | no |
+| `ffs-replace.py` | Replace one FFS file inside an FV, including inside LZMA DXE volumes | no |
+| `transplant.py` | Rebuild both AGESA volumes from the ASRock donor | no |
+| `bl2-patch.py` | Patch `$BL2`: add microcode, optionally donor APCB/APCB_COPY | no |
+| `inject-driver.py` | Add the `smu-power-cap` DXE driver to an image | no |
+| `power-cap.sh` | Apply a socket power cap at runtime on the target machine | **yes** (unless `--dry-run`) |
+| `tests/test-power-cap.sh` | Dispatch tests for `power-cap.sh`, no hardware needed | no |
+| `stream.c` | STREAM memory-bandwidth benchmark | **yes** (on the target machine) |
+| `drivers/smu-power-cap/build.sh` | Compile the fail-safe DXE driver | no |
+
+## External prerequisites
+
+The Python tools use only the standard library (`struct`, `uuid`, `lzma`,
+`importlib`, …). Other things you need depending on the task:
+
+- **UEFIExtract (UEFITool NE A58)** and **pspTool** for extracting donor
+  trees and validating PSP/BIOS directories.
+- **clang** and **lld-link** for the driver (`build.sh`).
+- **flashrom** + a **CH341A** (or similar) programmer and SOIC8 clip for
+  reading/writing the SPI chip. See `docs/hardware-bringup.md`.
+- **ryzenadj** (Zen) or **cpupower** (family 15h) for the runtime cap.
+- **gcc** for `stream.c`.
+
+## Inspecting and validating images
+
+### `rom-check.py` — is this a plausible M715q image?
+
+```sh
+python3 tools/rom-check.py donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom
+```
+
+Checks size (16 MiB), `_FVH` signatures, Lenovo vendor strings, the BIOS
+version string, and the presence of `AmdSpiRomProtectPei`. Exit status 0 =
+plausible, 1 = failed sanity. It is a smoke test for a bad/marginal clip
+read, not a full integrity check.
+
+Limitation: the DXE/SMM `AmdSpiRomProtect` modules live inside LZMA
+sections, so they cannot be grepped from the raw image. The script says so
+and leaves those to a decompressed-tree check.
+
+### `fvmap.py` — map volumes and locate where two images differ
+
+```sh
+python3 tools/fvmap.py roms/m715q-agesa-transplant-v4.rom
+python3 tools/fvmap.py roms/m715q-agesa-transplant-v4.rom roms/m715q-agesa-transplant-v7.rom
+```
+
+With one ROM it prints the FV table (start, end, size, filesystem GUID).
+With two it also prints the differing regions and which FV each falls into
+— the integrity argument for a chip dump vs an official image (static
+volumes must match; NVRAM/PSP-NV/DMI regions are expected to differ).
+
+Caveat: it scans for the raw `_FVH` signature, so it can also report
+nested volumes and occasional false positives inside compressed data. Treat
+the top-level, page-aligned volumes as authoritative.
+
+### `fv-validate.py` — strict structural walk
+
+```sh
+python3 tools/fv-validate.py path/to/volume.fv [more.fv …]
+```
+
+Validates the FV header signature and checksum, the block map against
+`FvLength`, every FFS file (8-byte alignment, bounds, header checksum), the
+section walk (4-byte alignment, exact body size), and that trailing free
+space is all `0xFF`. Exit 0 = all valid, 1 = errors. Use it on extracted FVs
+after a rebuild; it does not understand a whole ROM by itself.
+
+### `module-compare.py` — AGESA module inventory diff
+
+```sh
+python3 tools/module-compare.py /tmp/opencode/donor-map/AB35HDV10.50.dump \
+                                /tmp/opencode/lenovo-map/m1xkt41a.dump
+```
+
+Walks two UEFIExtract trees and, for each `Amd*`/`Cbs*`/`Aod*`/`Bct*`/
+`AmiAgesa*`/`AmiCbs*`/`AmiCpm*` module, prints its GUID and size in both
+trees, plus modules present in only one. Matched name **and** GUID means the
+same module slot, replaceable in place. This is what produced the
+correspondence tables in `docs/modding-plan.md`.
+
+## Building and editing images
+
+The typical pipeline is:
+
+```
+donor tree ──ffs-assemble.py──> donor.ffs
+                                   │
+base ROM ──ffs-replace.py──────────┴──> patched ROM
+base ROM ──transplant.py────────────────> rebuilt AGESA volumes (v3)
+          ──bl2-patch.py───────────────> $BL2 microcode/APCB (v4–v6)
+          ──inject-driver.py───────────> driver injected (v7)
+```
+
+### `ffs-assemble.py` — donor module → FFS file
+
+```sh
+python3 tools/ffs-assemble.py <donor-dump-root> <module-name> <out.ffs>
+```
+
+Concatenates each section (`header.bin` + `body.bin`) in order, pads to
+4-byte alignment, and builds a fresh FFS header (GUID from `info.txt`, type
+from the subtype, size, state `0xF8`, EDK2 header checksum). Output is the
+donor file consumed by `ffs-replace.py`.
+
+### `ffs-replace.py` — replace one FFS file in an FV
+
+```sh
+python3 tools/ffs-replace.py <rom-in> <rom-out> <file-guid> <donor.ffs> [--fv <offset>]
+```
+
+Keeps the target slot size: the donor body is 0xFF-padded (or truncated) and
+header/data checksums are recomputed. Works on top-level uncompressed FVs
+(e.g. the PEI volume at `0xD00000`) and inside LZMA GUID-defined sections
+(the nested DXE volume): it decompresses the whole payload, patches the FV,
+recompresses it and pads back to the original section size. `--fv` pins the
+FV base when the GUID could appear in more than one volume.
+
+### `transplant.py` — full AGESA rebuild (v3)
+
+```sh
+python3 tools/transplant.py <base-rom> <out-rom> <donor-dump-root> <lenovo-dump-root>
+```
+
+1. PEI FV (`0xD00000`, uncompressed): replace every AGESA module present in
+   the donor (name **and** GUID match), insert donor-only Zen2/Zen3 PEI
+   modules (default `Czn`/`Mts`/`Zen3`), and shrink the trailing pad from the
+   front while keeping the last 4 KiB (PSP/fTPM NV) at the same absolute
+   address.
+2. Nested DXE FV: same policy for DXE/SMM modules; the FV is rewritten and
+   the LZMA section recompressed. The enclosing FFS grows into the main FV's
+   free space, shifting later files.
+
+Only the BIOS region is touched; everything before `0x607000` (PSP
+directory, `$BL2`) is copied byte-for-byte. The result is `v3`-class; see
+`docs/transplant-log.md` for the exact counts and verification.
+
+### `bl2-patch.py` — `$BL2` microcode/APCB (v4–v6)
+
+```sh
+python3 tools/bl2-patch.py <rom-in> <rom-out> <donor-rom> <donor-dump>
+python3 tools/bl2-patch.py … --apcb-copy     # also swap APCB_COPY (v5)
+python3 tools/bl2-patch.py … --apcb          # also swap APCB (v6)
+```
+
+Always appends two `MICROCODE_PATCH` entries from the donor (Cezanne
+`0xA500014`, Matisse `0x08701035`) into free space in `$BL2`
+(`0x478000–0x498000`) and updates the directory entry table. The
+fletcher32 directory checksum is recomputed (pspTool-verifiable). The
+second BIOS-directory copy at `0x5E7000` is left untouched.
+
+The APCB options are board-topology **guesses**: the donor is an ASRock
+AB350M-HDV, so its DRAM topology may not train on the M715q. `v4` keeps
+Lenovo's APCB and only adds microcode.
+
+### `inject-driver.py` — add the power-cap scaffold (v7)
+
+```sh
+python3 tools/inject-driver.py <base-rom> drivers/smu-power-cap/smu_power_cap.efi <out-rom>
+```
+
+Finds the LZMA DXE volume containing the SmuServices protocol, appends a new
+FFS file (DXE_DEPEX on `669ED5B1-…` + PE32 + UI, file GUID
+`A72E5C10-2B7D-4E63-9D41-5F0C8B1A6E42`), rebuilds and recompresses the
+volume into the same slot. The FV header is untouched; the file uses
+existing free space.
+
+## Runtime power tools
+
+### `power-cap.sh` — cap socket power on the target
+
+```sh
+sudo tools/power-cap.sh                # 35000 mW
+sudo tools/power-cap.sh 30000          # custom limit
+tools/power-cap.sh --dry-run           # print what it would run
+CPUINFO=/path/to/cpuinfo tools/power-cap.sh --dry-run   # test dispatch
+```
+
+- **Zen (family 17h/19h, 3600/5600G):** sets STAPM, PPT-fast and PPT-slow
+  via `ryzenadj` — a real socket power cap.
+- **Family 15h (Bristol Ridge A8-9600):** no SMU PPT mailbox exists, so it
+  derates the top P-state with `cpupower frequency-set --max 2.4GHz`. That
+  lowers power but is not a calibrated wattage cap.
+- Runtime only: re-apply after every reboot. See `docs/power-limit.md`.
+
+### `tests/test-power-cap.sh` — dispatch tests
+
+```sh
+bash tools/tests/test-power-cap.sh
+```
+
+Feeds synthetic `/proc/cpuinfo` files to `power-cap.sh --dry-run` and checks
+that Zen uses `ryzenadj`, Bristol Ridge uses the P-state path and never
+claims a PPT cap, and an unknown family is rejected. No hardware needed;
+exit 0 = all pass.
+
+### `stream.c` / `mem-bandwidth.md` — memory bandwidth
+
+```sh
+gcc -O3 -march=native -funroll-loops -o stream tools/stream.c
+./stream
+```
+
+Confirms the memory really runs at its rated speed (the M715q reports the
+memory *clock* as if it were the data rate). See `tools/mem-bandwidth.md`
+for reference numbers and methodology.
+
+## Driver
+
+### `drivers/smu-power-cap/`
+
+A fail-safe DXE driver: it locates the SmuServices protocol and does
+nothing else. `SMU_PPT_MSG_ID` defaults to 0, so it never touches the SMU
+mailbox until a verified message ID is supplied at build time.
+
+```sh
+drivers/smu-power-cap/build.sh
+```
+
+Compiles with `clang --target=x86_64-unknown-windows-gnu` and links with
+`lld-link`; no EDK2 needed. See its `README.md` and `docs/power-limit.md` for
+why the mailbox poke is deliberately disabled.
+
+## Common workflows
+
+Verify a dump or image:
+
+```sh
+python3 tools/rom-check.py image.rom
+python3 tools/fvmap.py image.rom
+```
+
+Compare two images and see which volumes changed:
+
+```sh
+python3 tools/fvmap.py roms/m715q-agesa-transplant-v4.rom roms/m715q-agesa-transplant-v7.rom
+```
+
+Rebuild the AGESA volumes and then layer `$BL2` changes:
+
+```sh
+python3 tools/transplant.py donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom \
+        /tmp/v3.rom /tmp/opencode/donor-map/AB35HDV10.50.dump /tmp/opencode/lenovo-map/m1xkt41a.dump
+python3 tools/bl2-patch.py /tmp/v3.rom /tmp/v4.rom \
+        donors/asrock-ab350m-hdv-10.50/AB35HDV10.50 /tmp/opencode/donor-map/AB35HDV10.50.dump
+```
+
+Always re-verify the output (`rom-check.py`, `fvmap.py`, pspTool for
+`$BL2` changes) and update `SHA256SUMS` if you keep the image.

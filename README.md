@@ -5,8 +5,11 @@ Firmware porting project: enable **Ryzen 3000-series (Matisse, e.g. 3600)** and
 (1L mini PC, AMD AM4 socket, Promontory B350-class chipset, AMI Aptio UEFI,
 16 MB SPI flash).
 
-> **Status: research phase.** Nothing here is flashed anywhere yet. This repo
-> documents the plan, the tooling, and eventually the porting work itself.
+> **Status: research and static-validation phase.** Several transplant images
+> have been built but nothing is boot-tested or flashed on the target yet.
+> This repo documents the plan, the tooling, and the porting work itself;
+> see `docs/status.md` for the current state and `docs/README.md` for the
+> documentation index.
 
 ---
 
@@ -106,9 +109,11 @@ A8-9600, the native Gen 1 family - still present in M1XKT41A) or an
    update to the latest Lenovo BIOS, dump its SPI chip **via
    the SOIC clip** twice (in-OS reading is locked — see below) and verify
    hashes. That dump (not another unit's) is the base for all mods.
-2. **First modded build must strip `AmdSpiRomProtect`** (three modules,
-   GUIDs in `docs/hardware-bringup.md`) — this unlocks flashrom-in-OS and
-   makes every later iteration an SSH fast-loop instead of a clip session.
+2. **First modded build must strip `AmdSpiRomProtect`** (the DXE and PEI
+   modules present in this image; the SMM variant is absent here — GUIDs
+   and the check procedure are in `docs/hardware-bringup.md` §3b) — this
+   unlocks flashrom-in-OS and makes every later iteration an SSH fast-loop
+   instead of a clip session.
 3. **Phase 1 — firmware archaeology.** Open the stock dump and the ASRock
    donor in UEFITool NE + PSPTool; inventory FVs, PSP directories, AGESA
    modules, microcode, and Lenovo-specific DXEs (SIO/fan/Setup).
@@ -120,7 +125,7 @@ A8-9600, the native Gen 1 family - still present in M1XKT41A) or an
    PSP directory + SMU + Cezanne microcode from the ASRock AB350M-HDV 10.50
    donor, plus its GOP/VBIOS for the iGPU. Expected pain: Lenovo DXE module
    dependencies against old AGESA interfaces.
-5. Flash **in-OS from a booted OS** (flashrom over SSH is the fast loop);
+6. Flash **in-OS from a booted OS** (flashrom over SSH is the fast loop);
    programmer + socket only for recovery.
 
 Power target for the finished system: 35 W (cTDP/PPT), baked into the modded
@@ -130,8 +135,11 @@ image or set in hidden setup menus.
 
 - `donors/` — vendor ROMs used as blob sources (currently ASRock
   AB350M-HDV 10.50, the only known non-beta B350 BIOS with Cezanne support)
-- `tools/` — extraction/graft/diff scripts (to be written)
-- `docs/` — how-to documentation for future users
+- `tools/` — extraction/graft/diff/validation scripts (see `docs/tools.md`)
+- `docs/` — how-to documentation for future users (index: `docs/README.md`;
+  current state: `docs/status.md`)
+- `roms/` — built transplant images and their `SHA256SUMS`
+- `drivers/` — the fail-safe `smu-power-cap` DXE driver scaffold
 - Private notes (local, gitignored) contain machine-specific details, SSH
   addresses, and personal findings.
 

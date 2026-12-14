@@ -5,7 +5,7 @@ socket to 35 W, ideally as firmware image `v7` based on `v4`.
 
 ## What the firmware actually contains
 
-Searched the stock image, `v4` and the AB350M HDMI donor (raw image plus
+Searched the stock image, `v4` and the AB350M-HDV donor (raw image plus
 the decompressed nested DXE volume, since the interesting strings are
 inside the LZMA volume):
 
@@ -40,9 +40,11 @@ inside the LZMA volume):
 ## Conclusion
 
 A hard 35 W cap cannot be implemented as a reliable blind firmware patch
-in this image, and it cannot be verified without hardware. **`v7` was not
-built** rather than shipping an unverifiable change that looks like a cap
-but may do nothing (or, worse, misconfigure the SMU).
+in this image, and it cannot be verified without hardware. **No
+power-capped v7 was built** rather than shipping an unverifiable change
+that looks like a cap but may do nothing (or, worse, misconfigure the SMU).
+The `v7` that does exist is a no-op driver scaffold (see "v7 scaffold"
+below), not a cap.
 
 If the goal is protection on the bench, use the runtime cap below.
 
@@ -145,15 +147,31 @@ boot instead of capping the CPU. The P-state *definition* MSRs
 (`0xC0010064+i`) are writable with a kernel module, but rewriting P0's
 FID/VID is far riskier than the original problem.
 
-## Decision needed
+## Decision status
 
-Pick one:
-1. Accept the runtime cap (`tools/power-cap.sh`) - safe, testable, but
-   re-applied after each boot.
-2. Get a larger power adapter - removes the brownout risk entirely.
-3. Authorize an experimental DXE driver: I can scaffold it and statically
-   validate the FFS/FV, but it would be untested until the mule with
-   serial is available and could fail to boot.
+The options, and where things stand:
+
+1. **Runtime cap** (`tools/power-cap.sh`) - safe and testable; use it on the
+   bench. Re-applied after each boot.
+2. **Larger power adapter** - removes the brownout risk entirely and is the
+   simplest fix; no firmware work needed.
+3. **cTDP via the CBS setup page** - the preferred firmware route
+   (`docs/ctdp.md`): AGESA already programs the SMU from the variable, so no
+   SMU message ID has to be recovered. Needs the mule to verify the menu is
+   reachable and that a 35 W value is accepted.
+4. **Experimental DXE driver** - scaffolded and statically validated (`v7`),
+   but untested; it would stay a no-op until the mule with serial is
+   available.
+
+See [`status.md`](status.md) for the current choice and blockers.
+
+## See also
+
+- [`ctdp.md`](ctdp.md) - the cTDP/PPT/TDC/EDC CBS questions and their
+  form/varstore trace in the Lenovo image.
+- [`eco-mode.md`](eco-mode.md) - how AMD's AOD Eco Mode preset programs the
+  same PPT/TDC/EDC knobs.
+- [`status.md`](status.md) - current state and next actions.
 
 ## Runtime cap for the mule
 
