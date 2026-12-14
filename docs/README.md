@@ -16,6 +16,8 @@ then come back here.
 | see exactly what each built image changed | [`transplant-log.md`](transplant-log.md) |
 | understand the power-cap options | [`power-limit.md`](power-limit.md), [`ctdp.md`](ctdp.md), [`eco-mode.md`](eco-mode.md) |
 | find the power-delivery code or compare it between two images | [`power-delivery.md`](power-delivery.md) |
+| find the Super I/O access code | [`superio.md`](superio.md) |
+| find the memory-training code | [`memory-training.md`](memory-training.md) |
 | use or extend the scripts | [`tools.md`](tools.md) |
 | decode an acronym or firmware term | [`glossary.md`](glossary.md) |
 
@@ -34,6 +36,8 @@ then come back here.
 | [`ctdp.md`](ctdp.md) | cTDP and the PPT/TDC/EDC CBS knobs in the Lenovo image, with the traced form hierarchy and varstore offsets | research |
 | [`eco-mode.md`](eco-mode.md) | How AMD's AOD "Eco Mode" preset really works (PPT/TDC/EDC from a group table) | research |
 | [`power-delivery.md`](power-delivery.md) | Which modules control CPU/SoC VRM, DLDOs, DRAM VDDIO/VDDP/VTT, board sequencing; how to compare two images | research + procedure |
+| [`superio.md`](superio.md) | Which modules drive the IT8738 LPC Super I/O, its ACPI index/data access, keyboard/serial/GPIO paths; how to compare | research + procedure |
+| [`memory-training.md`](memory-training.md) | The DRAM init/training pipeline (SPD, VDDIO, address map, PMU training, S3, APOB) and its modules; how to compare | research + procedure |
 | [`tools.md`](tools.md) | Every script in `tools/` and `drivers/smu-power-cap/`: purpose, usage, inputs, outputs, caveats | reference |
 | [`glossary.md`](glossary.md) | Acronyms and firmware/CPU terms used throughout the repo | reference |
 

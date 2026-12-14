@@ -16,6 +16,7 @@ and `tools/tests/test-power-cap.sh` are executable.
 | `fv-validate.py` | Strict structural validation of an FV file | no |
 | `module-compare.py` | Compare AGESA/CBS module inventories between two UEFIExtract trees | no |
 | `power-compare.py` | Compare power-delivery modules and voltage-rail strings between two trees | no |
+| `sio-mem-compare.py` | Compare Super I/O and memory-training modules, strings, body hashes and ITE access signatures | no |
 | `ffs-assemble.py` | Build a full FFS file from a UEFIExtract module tree | no |
 | `ffs-replace.py` | Replace one FFS file inside an FV, including inside LZMA DXE volumes | no |
 | `transplant.py` | Rebuild both AGESA volumes from the ASRock donor | no |
@@ -115,6 +116,25 @@ It is aimed at comparing two M715q images (e.g. Gen-2 vs an older Gen-1
 mule dump), but works on any pair of UEFI trees. See
 `docs/power-delivery.md` for how to interpret the result - a firmware
 difference can be a CPU-family difference, not a hardware one.
+
+### `sio-mem-compare.py` — Super I/O and memory-training diff
+
+```sh
+python3 tools/sio-mem-compare.py <dumpA> <dumpB> \
+    [--domain sio|mem|all] [--module NAME] [--all] [--limit N]
+```
+
+Classifies modules into `sio` (IT8738 access, ACPI index/data tables,
+keyboard/PS2, serial, GPIO) or `mem` (SPD, DIMM detection, frequency/VDDIO,
+address map, PMU training, S3, APOB) by name and evidence strings, then
+reports per module `=` identical, `~` different strings, `!` same strings but
+different body bytes, `+` only in A, `-` only in B. For SIO modules it also
+prints the ITE access signature (0x2E/0x4E ports, 0x87/0x55/0xAA unlock
+bytes). Use `--module` to focus on one module and `--limit` to bound the
+string list. Exit status is always 0.
+
+See [`superio.md`](superio.md) and [`memory-training.md`](memory-training.md)
+for how to interpret the result.
 
 ## Building and editing images
 
