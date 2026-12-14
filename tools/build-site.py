@@ -401,7 +401,6 @@ CSS = r'''/* M715q firmware notes - no external dependencies */
   --accent-soft: #f6e3d3;
   --code-bg: #efebe3;
   --radius: 10px;
-  --max: 78rem;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -453,11 +452,12 @@ a:hover { text-decoration-thickness: 2px; }
 
 .layout {
   display: grid;
-  grid-template-columns: 17rem minmax(0, 1fr) 15rem;
-  gap: 2.2rem;
-  max-width: var(--max);
-  margin: 0 auto;
-  padding: 1.6rem 1.2rem 3rem;
+  grid-template-columns: clamp(14rem, 16vw, 19rem) minmax(0, 1fr) clamp(12rem, 14vw, 17rem);
+  gap: clamp(1.2rem, 2.4vw, 2.8rem);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 1.6rem clamp(1rem, 2vw, 2.2rem) 3rem;
   align-items: start;
 }
 .sidebar { position: sticky; top: 4.4rem; max-height: calc(100vh - 5rem); overflow: auto; padding-right: .4rem; }
@@ -480,7 +480,7 @@ a:hover { text-decoration-thickness: 2px; }
 .crumbs a { color: var(--muted); }
 .crumbs span { margin: 0 .25rem; }
 
-.prose { max-width: 46rem; }
+.prose { max-width: none; }
 .prose h1 { font-size: clamp(1.8rem, 3vw, 2.5rem); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 1rem; }
 .prose h2 { margin-top: 2.2rem; padding-top: .4rem; border-top: 1px solid var(--line); font-size: 1.35rem; letter-spacing: -.01em; }
 .prose h3 { margin-top: 1.7rem; font-size: 1.1rem; }
