@@ -1,0 +1,120 @@
+# Power delivery in the M715q firmware
+
+Where the UEFI image controls CPU/SoC/DRAM/chipset power, and how to compare
+that between two M715q images (e.g. the Gen-2 reference and an older Gen-1
+mule).
+
+This is about **what the firmware configures**. It cannot by itself prove
+how many VRM phases a board has, which controller is populated, or what
+LDOs exist physically - for that you inspect the board. It *can* show
+whether two images target the same rails, the same voltage IDs, and the
+same board-power sequencing.
+
+Source for the module table: the Gen-2 reference dump
+`donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom` (M1XKT41A, Type 10VH).
+Offsets are in the UEFIExtract tree's `info.txt`: for DXE modules they are
+relative to the nested LZMA DXE volume, for PEI modules relative to the PEI
+FV at `0xD00000`.
+
+## The layers
+
+Power delivery is split across several firmware layers, and it helps to
+keep them apart:
+
+| Layer | What it does | Where in the image |
+| --- | --- | --- |
+| **CPU core / SoC VRM** | Sets VID codes over SVI2 (SVI3 on newer SoCs) to the board's CPU/SoC VRM controllers; current/power limits | `AmdNbioSmuV9Dxe` (family 15h), `AmdNbioSmuV10Dxe` (Zen) |
+| **Integrated LDOs (DLDO)** | Core/GFX low-dropout regulators inside the APU: bypass and PSM margin | same SMU modules |
+| **DRAM rails** | `VDDIO` (DRAM), `VDDP` (DDR PHY), `VTT` (termination): program and restore | `AmdMemCzPei`, `AmdMemS3CzDxe`, `AmdPbsSetupDxe` |
+| **Board / chipset sequencing** | VRM enables, power-good, S5/S3 rails, GPIO power sequence | Lenovo CPM modules (`AmdCpm*`), FCH modules (`Fch*`, `SbSoc*`) |
+| **Runtime knobs** | ACPI/SMI methods to change VID/VDDP/VTT at runtime | AOD SSDT `8E1C914F-…`, ACPI table `7FD41B4B-…` |
+| **User setup** | Pstate VID, CLDO_VDDP, PPT/TDC/EDC, memory/VTT trims | `CbsSetupDxeRV/ZP`, `AmdPbsSetupDxe` |
+| **Thermal** | Fan curves and PWM, which protect the delivery network | `FanPolicyDxe`, CBS fan options |
+
+## Gen-2 module inventory (evidence strings)
+
+| Domain / rail | Module | File GUID | Tree offset | Evidence |
+| --- | --- | --- | --- | --- |
+| CPU+SoC VRM, current limits (Zen) | `AmdNbioSmuV10Dxe` | `6F960C35-FFED-4778-99A1-4D998CE519B9` | `0x176E78` (DXE) | `VRM_MAXIMUM_CURRENT_LIMIT`, `VRM_CURRENT_LIMIT`, `VddcrVddVoltageMargin`, `VddcrSocVoltageMargin`, `Telemetry_VddcrVdd…` |
+| CPU VRM, DLDO (family 15h) | `AmdNbioSmuV9Dxe` | `5AD83885-8955-499B-8E9A-EBC24B6E76B1` | `0x16A8C8` (DXE) | `ForceVddcrCpuVidEn`, `ForceVddcrCpuVid`, `DldoBypass`, `DldoPsmMargin`, `Telemetry_VddcrCpu…` |
+| Integrated core/GFX LDOs | `AmdNbioSmuV10Dxe` | same | `0x176E78` | `CoreDldoBypass`, `GfxDldoBypass`, `CoreDldoPsmMargin`, `GfxDldoPsmMargin` |
+| DRAM `VDDIO`/`VDDP` | `AmdMemCzPei` | `6E67A6B5-84EF-4F26-902F-E508D8F3F1AF` | `0x53580` (PEI) | `AmdMemoryVddpVddr.Voltage`, `VDDIO = 1.%dV`, `VDDP = %s`, `Determine VDDIO` |
+| DRAM `VDDIO` on S3 resume | `AmdMemS3CzDxe` | `E41BE5F9-EC41-454E-B125-A50EE117CA02` | `0xF4EF8` (DXE) | `VDDIO = 1.%dV`, `Warning: Initial Value for VDDIO has been changed.` |
+| `VDDIO`/`VTT`/`VDDP` trims | `AmdPbsSetupDxe` | `BBB77CB9-762D-436C-AC40-8EE4901C3446` | `0x1F4210` (DXE) | `Adjust MEM VDDIO`, `Adjust VTT MEM`, `Adjust APU VDDP`, `Adjust VRM SVI2 - VDDCR_CPU` |
+| Pstate VID, CLDO_VDDP, TDC/EDC | `CbsSetupDxeRV` | `3E7788CA-2BFC-4FCE-8122-5176CA492D9F` | `0x1D8EC0` (DXE) | 42 power strings: `Pstate0…7 VID`, `CLDO_VDDP voltage`, `VDDCR_CPU TDC Limit`, `VDDCR_SOC EDC Limit`, `GFX Core voltage` |
+| same, Zeppelin build | `CbsSetupDxeZP` | `A5E369C8-ABF9-4B43-B212-FF1BFD35666D` | `0x1BCD50` (DXE) | 28 power strings (CLDO_VDDP, Pstate VID, PWM) |
+| PCIe/GFX/NB voltage and VID | `AmdNbioBaseCZDxe` | `F81B1762-B783-4E64-AAE3-BE61B5A9039F` | `0x124888` (DXE) | `PcieSetVoltageCZ`, `VddNbVid`, `SCLK/GNB VID`, `GFX VID` |
+| Runtime `CLDO_VDDP`, `SOC VID`, `VTT` | AOD SSDT | `8E1C914F-82F6-4AD6-BAE2-C1A33B19B9B1` | `0x7EAC40` (DXE) | `Set CLDO_VDDP`, `Set SOC VID`, `SVID`, `MVTTp` |
+| Voltage-ID ACPI fields | freeform ACPI table | `7FD41B4B-42AE-47BA-BA77-87D3BD829E86` | `0x7C0C38` (DXE) | `RVID`, `DVID`, `SVID` |
+| Board power sequence / GPIO | `AmdCpmOemRvInitPeim` | `4DF17188-F320-4715-82DA-A05DEF51F1D8` | `0x157AF0` (PEI) | table-driven; few strings |
+| Board power / SMU glue | `AmdCpmSocAm4RvPei` | `EF351864-16F3-4A2F-B57D-3B9B785A6248` | `0x154000` (PEI) | table-driven |
+| Board power / GPIO (DXE) | `AmdCpmSocAm4RvDxe` | `18EBDB3E-95C2-4725-AB63-74B478C475DE` | `0x1F3830` (DXE) | table-driven |
+| GPIO init (power enables/PG) | `AmdCpmGpioInitPeim` | `DE3E049C-A218-4891-7469-4FC0AE853298` | `0x1607A8` (PEI) | GPIO tables |
+| Board SMM power hooks | `AmdCpmOemSmm` | `B9B0F38D-1F27-4F46-9F44-42D694729882` | `0x6F34A8` (DXE) | SMI handlers |
+| Fan / thermal | `FanPolicyDxe` | `FE2F54A9-017D-45C2-A82D-9822BCF14CA6` | `0x1FE708` (DXE) | fan policy |
+| Chipset power states / reset | `FchKernDxe`, `FchTaishanDxe`, `SbSocRavenDxe`, `PowerButton`, `PowerLossFun` | see `firmware-map.md` | main FV / PEI FV | S3/S5 save, power button, power-loss handling |
+
+Notes:
+
+- `AmdNbioSmuV9Dxe` is the family-15h (Bristol Ridge) path; `V10` is the Zen
+  path. Which one runs depends on the installed CPU, not on the board.
+- The Lenovo image has **no AOD setup UI** (`docs/eco-mode.md`), so the
+  runtime VDDG/VDDIO/VDDP/VTT knobs that an ASRock board exposes are absent;
+  Lenovo exposes the CBS/PBS subset instead.
+- The board-specific CPM modules contain mostly compiled tables, so absence
+  of a rail name in their strings does not mean they do not touch it.
+
+## What this proves and does not prove
+
+It proves which rails and controls the firmware knows about, and lets you
+detect if two images program a different rail set, different voltage IDs,
+or different board sequencing.
+
+It does **not** prove the physical circuit. Phase count, VRM controller
+part numbers, inductor/capacitor population and LDO placement are board
+facts. Two images can differ in firmware because they target different
+**CPU families** (family 15h vs Zen) while the board hardware is identical -
+that is the expected trap here: the same PCB `3130` shipped with both
+Bristol Ridge and Raven Ridge, so a firmware difference may reflect the
+CPU, not a different power design.
+
+## Comparing with the older mule UEFI
+
+Prerequisite: the mule's UEFI image. It is not in this repo and not on this
+machine (searched), so the comparison is pending until the Gen-1 dump is
+available.
+
+Procedure once you have it:
+
+```sh
+# extract both images
+uefiextract donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom all
+uefiextract /path/to/mule.rom all
+
+# compare power-delivery modules and strings
+python3 tools/power-compare.py \
+  donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom.dump \
+  /path/to/mule.rom.dump
+```
+
+How to read the report (`=`, `~`, `+`, `-` are per module name + GUID):
+
+- A **different** rail set (`VDDCR`, `VDDIO`, `VDDP`, `VTT`, `SVI`, `LDO`)
+  is meaningful: it suggests the images configure different regulators.
+- A module that exists only on one side may be a **CPU-family** difference
+  (`SmuV9` vs `SmuV10`, `MemCz` vs `MemAm4`) rather than a board difference.
+- Setup-only strings (`Adjust …`, `Pstate VID`) differ with the menu build,
+  not necessarily with the hardware.
+
+For a physical answer, also compare the boards directly: VRM controller
+markings, phase counts, LDO/inductor population, and the power connector.
+The two body tags already show the same 20 V × 3.25 A (65 W) input.
+
+## Related
+
+- [`power-limit.md`](power-limit.md) - capping power at runtime or in
+  firmware.
+- [`ctdp.md`](ctdp.md) - the cTDP/PPT/TDC/EDC CBS questions.
+- [`eco-mode.md`](eco-mode.md) - the AOD Eco Mode preset.
+- [`firmware-map.md`](firmware-map.md) - full image layout.
+- [`tools.md`](tools.md) - `power-compare.py` and the other tools.

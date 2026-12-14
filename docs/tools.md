@@ -15,6 +15,7 @@ and `tools/tests/test-power-cap.sh` are executable.
 | `fvmap.py` | List firmware volumes; attribute a diff between two ROMs to volumes | no |
 | `fv-validate.py` | Strict structural validation of an FV file | no |
 | `module-compare.py` | Compare AGESA/CBS module inventories between two UEFIExtract trees | no |
+| `power-compare.py` | Compare power-delivery modules and voltage-rail strings between two trees | no |
 | `ffs-assemble.py` | Build a full FFS file from a UEFIExtract module tree | no |
 | `ffs-replace.py` | Replace one FFS file inside an FV, including inside LZMA DXE volumes | no |
 | `transplant.py` | Rebuild both AGESA volumes from the ASRock donor | no |
@@ -95,6 +96,25 @@ Walks two UEFIExtract trees and, for each `Amd*`/`Cbs*`/`Aod*`/`Bct*`/
 trees, plus modules present in only one. Matched name **and** GUID means the
 same module slot, replaceable in place. This is what produced the
 correspondence tables in `docs/modding-plan.md`.
+
+### `power-compare.py` — power-delivery diff between two trees
+
+```sh
+python3 tools/power-compare.py <dumpA> <dumpB> [--all]
+```
+
+Walks both UEFIExtract trees, skips container modules, extracts ASCII and
+UTF-16LE strings from leaf section bodies, and keeps strings naming a power
+rail or control (`VDDCR`, `VDDNB`, `VDDIO`, `VDDP`, `VTT`, `VDD`, `SVI`,
+`VID`, `LDO`, `VRM`, `PWM`, `regulator`, `PwrGood`, `PSON`, …). Per module
+(name + file GUID) it prints `=` identical, `~` different, `+` only in A,
+`-` only in B, with the differing strings. Exit status is always 0: it is a
+report, not a gate.
+
+It is aimed at comparing two M715q images (e.g. Gen-2 vs an older Gen-1
+mule dump), but works on any pair of UEFI trees. See
+`docs/power-delivery.md` for how to interpret the result - a firmware
+difference can be a CPU-family difference, not a hardware one.
 
 ## Building and editing images
 
