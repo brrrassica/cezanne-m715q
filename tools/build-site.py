@@ -238,6 +238,11 @@ TEMPLATE = '''<!doctype html>
 <title>{title} · M715q firmware notes</title>
 <meta name="description" content="{description}">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="assets/site.webmanifest">
+<meta name="theme-color" content="#a8480a">
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
@@ -596,6 +601,13 @@ def build(out_dir):
     (out / 'assets').mkdir(parents=True)
     (out / 'assets' / 'style.css').write_text(CSS)
     (out / 'assets' / 'app.js').write_text(JS)
+    # Static binary assets (favicons, manifest) live outside the generated
+    # text so the generator stays deterministic and CI needs no imagemagick.
+    src_assets = ROOT / 'site-src' / 'assets'
+    if src_assets.is_dir():
+        for f in sorted(src_assets.iterdir()):
+            if f.is_file():
+                shutil.copy2(f, out / 'assets' / f.name)
     (out / '.nojekyll').write_text('')
     (out / 'index.html').write_text(render_landing())
     for i, page in enumerate(PAGES):

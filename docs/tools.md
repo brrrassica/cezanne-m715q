@@ -150,7 +150,8 @@ python3 tools/build-site.py --check  # fail if site/ is stale
 Converts `README.md` and `docs/*.md` to HTML with pandoc, wraps each page in a
 shared template (sidebar, breadcrumbs, on-page table of contents), and adds a
 "Related topics" block from the page graph. It also writes the landing page,
-`assets/style.css` and `assets/app.js`. Output is static: no runtime
+`assets/style.css` and `assets/app.js`, and copies the static icon/manifest
+assets from `site-src/assets/`. Output is static: no runtime
 dependency, no external fonts or scripts.
 
 The page order is intentional: user-facing pages first (overview, status,

@@ -6,6 +6,11 @@
 <title>Tools · M715q firmware notes</title>
 <meta name="description" content="Every script and driver: usage, inputs, outputs and caveats.">
 <link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="assets/site.webmanifest">
+<meta name="theme-color" content="#a8480a">
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
@@ -181,7 +186,7 @@
 <h3 id="build-sitepy--generate-the-github-pages-site"><code>build-site.py</code> — generate the GitHub Pages site</h3>
 <div class="sourceCode" id="cb7"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/build-site.py          <span class="co"># write site/</span></span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/build-site.py <span class="at">--check</span>  <span class="co"># fail if site/ is stale</span></span></code></pre></div>
-<p>Converts <code>README.md</code> and <code>docs/*.md</code> to HTML with pandoc, wraps each page in a shared template (sidebar, breadcrumbs, on-page table of contents), and adds a "Related topics" block from the page graph. It also writes the landing page, <code>assets/style.css</code> and <code>assets/app.js</code>. Output is static: no runtime dependency, no external fonts or scripts.</p>
+<p>Converts <code>README.md</code> and <code>docs/*.md</code> to HTML with pandoc, wraps each page in a shared template (sidebar, breadcrumbs, on-page table of contents), and adds a "Related topics" block from the page graph. It also writes the landing page, <code>assets/style.css</code> and <code>assets/app.js</code>, and copies the static icon/manifest assets from <code>site-src/assets/</code>. Output is static: no runtime dependency, no external fonts or scripts.</p>
 <p>The page order is intentional: user-facing pages first (overview, status, hardware, recovery), project pages next, advanced firmware deep dives last. Advanced pages crosslink each other. Links to files outside the site are rewritten to the GitHub source.</p>
 <p><code>.github/workflows/pages.yml</code> rebuilds the site and deploys it with GitHub Pages on every push to <code>main</code> (Pages source must be set to "GitHub Actions").</p>
 <h2 id="building-and-editing-images">Building and editing images</h2>
