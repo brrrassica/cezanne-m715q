@@ -132,3 +132,47 @@ SMU. Flashing `v7` only tests the injection/LZMA-growth pipeline. See
 - `$BL2` entries are 0x18 bytes: type u8, region u8, flags u16
   (instance = bits 4–7, subprogram = bits 8–10), size u32, offset u32
   (0xFF000000-based), rsv0 u32, destination u64.
+
+## 8 MiB Gen 1 builds (v1, v2)
+
+Base: the pristine 8 MiB mule dump
+`dumps/m715q-10m2-mule/10m2-mule-1.bin`
+(`a6571025ba89e24617f16f9bc1f878e9096f264c9343dbef9f0e6b22fbe158c1`).
+Builder: `tools/gen1-build.py` (new; the 16 MiB transplant tool is
+hardcoded for the Gen 2 layout). Plan: `docs/8mb-port-plan.md`.
+
+| Image | sha256 | What it changes |
+| --- | --- | --- |
+| `m715q-8m-v0.rom` | `a6571025…` | Control: byte-identical to the pristine stock dump |
+| `m715q-8m-v1.rom` | `03d42dcb…` | Deletions only: fingerprint, network boot, OEM badging and HDD-security DXE modules replaced by pads |
+| `m715q-8m-v2.rom` | `35dc138c…` | `v1` plus the AGESA V9 PEI closure: `AmdProcessorInitPeim`/`AmdInitPostPeim` removed, Matisse/Cezanne PEI modules inserted, PEI volume repacked |
+
+Both are 8 MiB and structurally valid, but **neither has been booted**.
+`v1` is the safe baseline (every PEI offset preserved, DXE volume repacked
+in place). `v2` is the plan's Phase 2 static-fit experiment; it keeps the
+Gen 1 DXE side and swaps only PEI, so a POST failure isolates the PEI
+closure. It is not expected to boot without further work.
+
+Verified for both: size 8 MiB, bytes outside the edited regions identical
+to the base, PSP directory intact (651 KiB, 20 entries), nested DXE volume
+re-parses and has no duplicate GUIDs. `v2` additionally: 100 PEI files,
+no duplicate GUIDs, V9 Czn/Mts/Zen3 PEI modules present, DXE payload
+identical to `v1`.
+
+Lessons:
+
+- AMI FFS headers sum to `0xA2`, not the EDK2 `0x00` (checksum seeded
+  with `0xAA`). Newly assembled FFS files are adjusted to match.
+- `fv-validate.py` rejects stock AMI volumes because it does not special
+  case pad files; the builder uses its own pad-aware structural check.
+- The donor family tags appear as both `Rv`/`RV`, `Rn`/`RN`, `Zp`/`ZP`,
+  `Ssp`/`SSP`, so the pruning regex must list every form.
+- The FV extended header (the FV name GUID, here `61C0F511…`) lives at
+  `ExtHeaderOffset` *inside AMI's first pad file*. Repacking must preserve
+  that pad verbatim or UEFITool rejects the volume ("not a single Volume
+  Top File"). The builder now keeps the whole containing file as a prefix.
+- `v2`'s inserted modules are donor TE images whose base addresses were
+  built for the ASRock layout. UEFITool warns
+  `checkTeImageBase: TE image base is neither zero, nor original, nor
+  adjusted, nor top-swapped`; a real PEI dispatch may fail on that. This is
+  the next thing to check before expecting `v2` to POST.

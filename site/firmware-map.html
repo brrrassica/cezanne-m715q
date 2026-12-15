@@ -31,11 +31,13 @@
 <div class="side-group"><p class="side-label">The project</p><ul>
 <li><a href="porting.html">Porting strategy</a></li>
 <li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="8mb-plan.html">Fitting into 8 MiB</a></li>
 <li><a href="build-history.html">Build history</a></li>
 <li><a href="tools.html">Tools</a></li>
 </ul></div>
 <div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
 <li><a class="active" href="firmware-map.html">Firmware map</a></li>
+<li><a href="firmware-map-gen1.html">Firmware map (Gen 1)</a></li>
 <li><a href="power-delivery.html">Power delivery</a></li>
 <li><a href="superio.html">Super I/O</a></li>
 <li><a href="memory-training.html">Memory training</a></li>
@@ -54,6 +56,9 @@
 <h1 id="m715q-firmware-map-m1xkt41a-16-mib">M715q firmware map (M1XKT41A, 16 MiB)</h1>
 <p>Source: <code>donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom</code> (verified against Lenovo's official M1XKT41A capsule <code>IMAGEM1X.rom</code>; all static content byte-identical). Tools: UEFIExtract NE alpha 75, pspTool 3.8.</p>
 <p><strong>AGESA: <code>AGESA!V9 RavenPI-FP5-AM4 1.1.0.2</code></strong> (FET 0x20000) — Zen1/Zen+ family. Platform-variant PEI modules present: <strong>RV</strong> (Raven/Ryzen 2000 APU), <strong>ZP</strong> (Zeppelin/Zen1 desktop), <strong>CZ</strong> (Carrizo), <strong>SM</strong> (Stoney), <strong>BR</strong> (Bristol). <strong>No Matisse (MTS) or Cezanne modules.</strong></p>
+<blockquote>
+<p>The 8 MiB Gen 1 image is mapped separately in <a href="firmware-map-gen1.html"><code>firmware-map-gen1.md</code></a>. It is an AGESA V1 image, not a smaller version of this one.</p>
+</blockquote>
 <h2 id="top-level-flash-layout">Top-level flash layout</h2>
 <table>
 <thead>
@@ -239,11 +244,12 @@
 <p>FV #0/#1 (0x37000–0x77000) are AMI NVAR variable stores: Setup, SecureBoot db/dbx/KEK/PK, boot order, DMI arrays, TPM state, memory training info (<code>APOB_NV_COPY</code> @0x258000). These are per-machine and are the regions that differ from the factory capsule.</p>
 
 </article>
-<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="power-delivery.html"><span class="related-title">Power delivery</span><span class="related-sum">CPU/SoC VRM, DLDOs, DRAM rails and board sequencing in firmware.</span></a>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="firmware-map-gen1.html"><span class="related-title">Firmware map (Gen 1)</span><span class="related-sum">The 8 MiB M11KT53A layout, space use, and whether AGESA fits.</span></a>
+<a class="related-card" href="power-delivery.html"><span class="related-title">Power delivery</span><span class="related-sum">CPU/SoC VRM, DLDOs, DRAM rails and board sequencing in firmware.</span></a>
 <a class="related-card" href="superio.html"><span class="related-title">Super I/O</span><span class="related-sum">The IT8738 LPC Super I/O and its ACPI index/data access.</span></a>
 <a class="related-card" href="memory-training.html"><span class="related-title">Memory training</span><span class="related-sum">The DRAM init and PMU training pipeline, from SPD to APOB.</span></a>
 <a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a></div></section>
-<nav class="pager" aria-label="Previous and next"><a class="prev" href="tools.html"><span>Previous</span>Tools</a><a class="next" href="power-delivery.html"><span>Next</span>Power delivery</a></nav>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="tools.html"><span>Previous</span>Tools</a><a class="next" href="firmware-map-gen1.html"><span>Next</span>Firmware map (Gen 1)</a></nav>
 </main>
 <nav class="toc" aria-label="On this page">
 <p class="toc-title">On this page</p>

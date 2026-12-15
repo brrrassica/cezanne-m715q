@@ -10,9 +10,11 @@ then come back here.
 | --- | --- |
 | know what is done, what is blocked, and what to do next | [`status.md`](status.md) |
 | understand the stock image's layout | [`firmware-map.md`](firmware-map.md) |
+| understand the 8 MiB Gen 1 image | [`firmware-map-gen1.md`](firmware-map-gen1.md) |
 | set up an M715q for modding safely | [`hardware-bringup.md`](hardware-bringup.md) |
 | recover a bricked mule | [`recovery.md`](recovery.md) |
 | understand the porting strategy and risks | [`modding-plan.md`](modding-plan.md), [`firmware-porting.md`](firmware-porting.md) |
+| squeeze the port into 8 MiB instead of swapping the chip | [`8mb-port-plan.md`](8mb-port-plan.md) |
 | see exactly what each built image changed | [`transplant-log.md`](transplant-log.md) |
 | understand the power-cap options | [`power-limit.md`](power-limit.md), [`ctdp.md`](ctdp.md), [`eco-mode.md`](eco-mode.md) |
 | find the power-delivery code or compare it between two images | [`power-delivery.md`](power-delivery.md) |
@@ -27,7 +29,9 @@ then come back here.
 | --- | --- | --- |
 | [`status.md`](status.md) | Current state of every workstream, image matrix, blockers, next actions, acceptance criteria | living snapshot |
 | [`firmware-map.md`](firmware-map.md) | Full map of the 16 MiB M1XKT41A image: FVs, PSP/BIOS directories, microcode, key modules, NVAR | reference |
+| [`firmware-map-gen1.md`](firmware-map-gen1.md) | Full map of the 8 MiB M11KT53A Gen 1 image: FVs, PSP directory, microcode, key modules, space utilization, AGESA-transplant feasibility | reference |
 | [`modding-plan.md`](modding-plan.md) | Excision/insertion targets, module correspondence, headless-POST halt points, CPU gating evidence, risks, verification sequence | plan |
+| [`8mb-port-plan.md`](8mb-port-plan.md) | Size-optimisation plan for an 8 MiB Zen 3 image: measured budget, base-strategy choice, exhaustive pruning catalogue, phased gates | plan |
 | [`transplant-log.md`](transplant-log.md) | Version-by-version record of the built images (`v1`–`v7`) and the lessons from building them | historical log |
 | [`firmware-porting.md`](firmware-porting.md) | Step-by-step porting guide and known failure signatures | guide |
 | [`hardware-bringup.md`](hardware-bringup.md) | Preparing a mule: dump, SPI lock, headless verification, flashing workflow, power target | guide |

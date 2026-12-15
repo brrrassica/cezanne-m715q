@@ -1,18 +1,20 @@
 # Project status
 
-Snapshot: 2026-12-14. This file is the single place that answers "where are
+Snapshot: 2026-12-15. This file is the single place that answers "where are
 we?" Update it whenever a workstream changes state.
 
 **One-line status:** the firmware has been mapped and several transplant
 images have been built and statically validated, but **nothing has been
-boot-tested yet** — the test mule is not available. The power-cap work is
-researched and scaffolded, not enforced.
+boot-tested yet**. The Gen 1 mule has arrived and its 8 MiB image is mapped;
+the 65 W A8-9600 has been eliminated (no POST with verified-good RAM) and a
+supported 35 W CPU is needed. The power-cap work is researched and
+scaffolded, not enforced.
 
 ## Workstreams
 
 | Workstream | State | Evidence / notes |
 | --- | --- | --- |
-| Firmware archaeology / map | **Done** | `docs/firmware-map.md`: full 16 MiB layout, PSP/BIOS directories, microcode, key modules |
+| Firmware archaeology / map | **Done** | `docs/firmware-map.md` (16 MiB Gen 2) and `docs/firmware-map-gen1.md` (8 MiB Gen 1): layouts, PSP directories, microcode, key modules, space use |
 | CPU-support gating analysis | **Done** | `docs/modding-plan.md` §4: no Lenovo CPU blacklist; the gate is AGESA + microcode + PSP |
 | Headless-POST analysis | **In progress** | Halt points located by inspection; the actual hang is an unproven hypothesis until the mule with serial/beeps |
 | AGESA transplant (Layer A) | **Built, unverified** | `v1`–`v3`; full rebuild in `v3` (`docs/transplant-log.md`) |
@@ -21,12 +23,14 @@ researched and scaffolded, not enforced.
 | Power cap — firmware | **Researched, not enforced** | `docs/power-limit.md`, `docs/ctdp.md`, `docs/eco-mode.md`; driver scaffold in `v7` is a no-op |
 | Power cap — runtime | **Done and tested** | `tools/power-cap.sh` + `tools/tests/test-power-cap.sh` (4/4 pass) |
 | Subsystem mapping (power, SIO, memory) | **Gen-2 done; Gen-1 blocked** | `docs/power-delivery.md`, `docs/superio.md`, `docs/memory-training.md`; comparison tools ready, need the mule image |
-| Hardware bring-up | **Blocked** | Mule hardware pending; the working daily M715q is not modded |
+| 8 MiB size-optimisation plan | **v1/v2 built, unverified** | `docs/8mb-port-plan.md`; `roms/m715q-8m-v1.rom` (deletions) and `-v2.rom` (V9 PEI closure) built with `tools/gen1-build.py`; neither booted |
+| Hardware bring-up | **Blocked** | Gen 1 mule arrived. The board was demonstrated POSTing to the UEFI menu with a 35 W Bristol Ridge part (seller's snapshot), but the 65 W A8-9600 does not POST. Needs a supported 35 W E-series CPU. The working daily M715q is not modded |
 
 ## Image matrix
 
-All images are 16 MiB, live in `roms/`, and match `roms/SHA256SUMS`
-(verified with `sha256sum -c`). **None has been booted.**
+All images live in `roms/` and match `roms/SHA256SUMS` (verified with
+`sha256sum -c`): `v1`–`v7` are 16 MiB Gen 2, `8m-v1`/`8m-v2` are 8 MiB
+Gen 1. **None has been booted.**
 
 | Image | What it changes | Static verification |
 | --- | --- | --- |
@@ -37,15 +41,22 @@ All images are 16 MiB, live in `roms/`, and match `roms/SHA256SUMS`
 | `v5` | `v4` + donor `APCB_COPY` | pspTool valid; APCB topology is a guess |
 | `v6` | `v4` + donor `APCB` and `APCB_COPY` | pspTool valid; APCB topology is a guess |
 | `v7` | `v4` + no-op `smu-power-cap` DXE driver | 440 DXE files vs 439; 439 shared files byte-identical to `v4`; depex and PE32 checked |
+| `8m-v1` | 8 MiB Gen 1 deletions only: fingerprint, network boot, badging, HDD security | only the DXE LZMA payload differs from the pristine dump; dropped modules absent; PSP intact |
+| `8m-v2` | `8m-v1` + AGESA V9 PEI closure (`AmdProcessorInitPeim`/`AmdInitPostPeim` out, Czn/Mts/Zen3 PEI in) | PEI volume re-parses, no duplicate GUIDs, DXE payload identical to `8m-v1` |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 `docs/transplant-log.md`.
 
 ## Blockers
 
-1. **No test mule.** Runtime questions (which `CbsSetupDxe*` is active,
-   whether the NBIO/CBS page is reachable, actual wall power, whether any
-   image POSTs) cannot be answered without it.
+1. **Mule does not POST yet.** The Gen 1 8 MiB unit is here. The board was
+   demonstrated POSTing with a 35 W Bristol Ridge part, so it is believed
+   healthy, but the 65 W A8-9600 does not POST: no display in any tested
+   configuration (single and dual channel, both slots, alternating DIMMs),
+   and its pin side shows dark discoloration. The A8-9600 is eliminated; a
+   35 W E-series part is needed. Runtime questions (which `CbsSetupDxe*` is
+   active, whether the NBIO/CBS page is reachable, actual wall power,
+   whether any image POSTs) still cannot be answered until it boots.
 2. **No recovered `SetPptLimit` SMU message ID.** A wrong ID can hang the
    SMU, so the driver stays a no-op until it is validated on hardware.
 3. **MSR `0xC0010061` P-state limits are read-only** (error-on-write), so
@@ -57,17 +68,22 @@ Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 
 In order:
 
-1. On the mule: dump stock via clip, verify with `tools/rom-check.py` and
-   against the official capsule (`tools/fvmap.py`).
-2. Flash a rescue-CPU-safe image (Bristol Ridge A8-9600 first) to prove the
-   image is structurally bootable, then the 3600 headless.
-3. Wire the optional serial header and capture evidence; test beep/NIC/USB
+1. On the mule: the stock 8 MiB dump is done (six matching reads). Get it
+   POSTing with a supported 35 W E-series CPU, then re-dump and compare.
+2. Flash a rescue-CPU-safe image (supported 35 W CPU first) to prove the
+   image is structurally bootable, then the 3600 headless. The 8 MiB Gen 1
+   unit is a hardware/recovery mule, not the AGESA V9 port target
+   (`docs/firmware-map-gen1.md`).
+3. Swap the 8 MiB SPI part for the bought 16 MiB 1.8 V `W25Q128FW`
+   (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in a
+   socket, then test the existing 8 MiB image in the top half first.
+4. Wire the optional serial header and capture evidence; test beep/NIC/USB
    signals from `docs/hardware-bringup.md` §4.
-4. Check which `CbsSetupDxe*` runs and whether the NBIO Common Options page
+5. Check which `CbsSetupDxe*` runs and whether the NBIO Common Options page
    is reachable (`docs/ctdp.md`).
-5. Measure wall power with a meter; decide whether cTDP in setup is enough
+6. Measure wall power with a meter; decide whether cTDP in setup is enough
    or whether a firmware default/image change is needed.
-6. Only then attempt Layer B (ABL/SMU) and an enforced power cap.
+7. Only then attempt Layer B (ABL/SMU) and an enforced power cap.
 
 ## Acceptance criteria
 
@@ -87,6 +103,12 @@ The project is "done" for a given CPU when:
 blacklist; the presence of cTDP/PPT/TDC/EDC CBS knobs and their form path;
 the SPI lock behaviour on the live unit; the structural validity and
 hashes of `v1`–`v7`; the `power-cap.sh` dispatch.
+
+**Proven on hardware:** the Gen 1 board reached the UEFI menu with a 35 W
+Bristol Ridge CPU (seller's snapshot), so board and socket are functional
+with family 15h parts. The 65 W A8-9600 failed to POST with multiple
+known-good DIMMs across single/dual channel and both slots, and its pins are
+discoloured; it is not a usable CPU.
 
 **Assumed / unproven:** that a mixed-AGESA image boots; that the donor
 graphics modules fix headless POST; that APCB from the ASRock donor trains

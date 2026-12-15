@@ -31,11 +31,13 @@
 <div class="side-group"><p class="side-label">The project</p><ul>
 <li><a href="porting.html">Porting strategy</a></li>
 <li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="8mb-plan.html">Fitting into 8 MiB</a></li>
 <li><a class="active" href="build-history.html">Build history</a></li>
 <li><a href="tools.html">Tools</a></li>
 </ul></div>
 <div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
 <li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="firmware-map-gen1.html">Firmware map (Gen 1)</a></li>
 <li><a href="power-delivery.html">Power delivery</a></li>
 <li><a href="superio.html">Super I/O</a></li>
 <li><a href="memory-training.html">Memory training</a></li>
@@ -134,13 +136,51 @@
 <li>A decompressed UEFI LZMA payload is the <em>whole</em> section content (raw section + volume-image section + FV), not just the FV; recompressing only the FV produces a stream UEFITool rejects.</li>
 <li><code>$BL2</code> entries are 0x18 bytes: type u8, region u8, flags u16 (instance = bits 4–7, subprogram = bits 8–10), size u32, offset u32 (0xFF000000-based), rsv0 u32, destination u64.</li>
 </ul>
+<h2 id="8-mib-gen-1-builds-v1-v2">8 MiB Gen 1 builds (v1, v2)</h2>
+<p>Base: the pristine 8 MiB mule dump <code>dumps/m715q-10m2-mule/10m2-mule-1.bin</code> (<code>a6571025ba89e24617f16f9bc1f878e9096f264c9343dbef9f0e6b22fbe158c1</code>). Builder: <code>tools/gen1-build.py</code> (new; the 16 MiB transplant tool is hardcoded for the Gen 2 layout). Plan: <code>docs/8mb-port-plan.md</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Image</th>
+<th>sha256</th>
+<th>What it changes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>m715q-8m-v0.rom</code></td>
+<td><code>a6571025…</code></td>
+<td>Control: byte-identical to the pristine stock dump</td>
+</tr>
+<tr>
+<td><code>m715q-8m-v1.rom</code></td>
+<td><code>03d42dcb…</code></td>
+<td>Deletions only: fingerprint, network boot, OEM badging and HDD-security DXE modules replaced by pads</td>
+</tr>
+<tr>
+<td><code>m715q-8m-v2.rom</code></td>
+<td><code>35dc138c…</code></td>
+<td><code>v1</code> plus the AGESA V9 PEI closure: <code>AmdProcessorInitPeim</code>/<code>AmdInitPostPeim</code> removed, Matisse/Cezanne PEI modules inserted, PEI volume repacked</td>
+</tr>
+</tbody>
+</table>
+<p>Both are 8 MiB and structurally valid, but <strong>neither has been booted</strong>. <code>v1</code> is the safe baseline (every PEI offset preserved, DXE volume repacked in place). <code>v2</code> is the plan's Phase 2 static-fit experiment; it keeps the Gen 1 DXE side and swaps only PEI, so a POST failure isolates the PEI closure. It is not expected to boot without further work.</p>
+<p>Verified for both: size 8 MiB, bytes outside the edited regions identical to the base, PSP directory intact (651 KiB, 20 entries), nested DXE volume re-parses and has no duplicate GUIDs. <code>v2</code> additionally: 100 PEI files, no duplicate GUIDs, V9 Czn/Mts/Zen3 PEI modules present, DXE payload identical to <code>v1</code>.</p>
+<p>Lessons:</p>
+<ul>
+<li>AMI FFS headers sum to <code>0xA2</code>, not the EDK2 <code>0x00</code> (checksum seeded with <code>0xAA</code>). Newly assembled FFS files are adjusted to match.</li>
+<li><code>fv-validate.py</code> rejects stock AMI volumes because it does not special case pad files; the builder uses its own pad-aware structural check.</li>
+<li>The donor family tags appear as both <code>Rv</code>/<code>RV</code>, <code>Rn</code>/<code>RN</code>, <code>Zp</code>/<code>ZP</code>, <code>Ssp</code>/<code>SSP</code>, so the pruning regex must list every form.</li>
+<li>The FV extended header (the FV name GUID, here <code>61C0F511…</code>) lives at <code>ExtHeaderOffset</code> <em>inside AMI's first pad file</em>. Repacking must preserve that pad verbatim or UEFITool rejects the volume ("not a single Volume Top File"). The builder now keeps the whole containing file as a prefix.</li>
+<li><code>v2</code>'s inserted modules are donor TE images whose base addresses were built for the ASRock layout. UEFITool warns <code>checkTeImageBase: TE image base is neither zero, nor original, nor adjusted, nor top-swapped</code>; a real PEI dispatch may fail on that. This is the next thing to check before expecting <code>v2</code> to POST.</li>
+</ul>
 
 </article>
 <section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
 <a class="related-card" href="porting.html"><span class="related-title">Porting strategy</span><span class="related-sum">How the firmware is ported, step by step, and how failures look.</span></a>
 <a class="related-card" href="status.html"><span class="related-title">Status</span><span class="related-sum">What is done, what is unverified, and what is blocked.</span></a>
 <a class="related-card" href="tools.html"><span class="related-title">Tools</span><span class="related-sum">Every script and driver: usage, inputs, outputs and caveats.</span></a></div></section>
-<nav class="pager" aria-label="Previous and next"><a class="prev" href="modding-plan.html"><span>Previous</span>Modding plan</a><a class="next" href="tools.html"><span>Next</span>Tools</a></nav>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="8mb-plan.html"><span>Previous</span>Fitting into 8 MiB</a><a class="next" href="tools.html"><span>Next</span>Tools</a></nav>
 </main>
 <nav class="toc" aria-label="On this page">
 <p class="toc-title">On this page</p>
@@ -153,6 +193,7 @@
 <li class="lvl2"><a href="#v4--v5--v6-bl2">v4 / v5 / v6 ($BL2)</a></li>
 <li class="lvl2"><a href="#v7-no-op-driver-scaffold-not-a-power-cap">v7 (no-op driver scaffold, not a power cap)</a></li>
 <li class="lvl2"><a href="#lessons">Lessons</a></li>
+<li class="lvl2"><a href="#8-mib-gen-1-builds-v1-v2">8 MiB Gen 1 builds (v1, v2)</a></li>
 </ul></nav>
 </div>
 <footer class="footer">

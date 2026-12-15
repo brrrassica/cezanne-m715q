@@ -9,6 +9,10 @@ family. Platform-variant PEI modules present: **RV** (Raven/Ryzen 2000 APU),
 **ZP** (Zeppelin/Zen1 desktop), **CZ** (Carrizo), **SM** (Stoney), **BR**
 (Bristol). **No Matisse (MTS) or Cezanne modules.**
 
+> The 8 MiB Gen 1 image is mapped separately in
+> [`firmware-map-gen1.md`](firmware-map-gen1.md). It is an AGESA V1 image,
+> not a smaller version of this one.
+
 ## Top-level flash layout
 
 | Range | Size | Content | Notes |

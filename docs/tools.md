@@ -17,6 +17,9 @@ and `tools/tests/test-power-cap.sh` are executable.
 | `module-compare.py` | Compare AGESA/CBS module inventories between two UEFIExtract trees | no |
 | `power-compare.py` | Compare power-delivery modules and voltage-rail strings between two trees | no |
 | `sio-mem-compare.py` | Compare Super I/O and memory-training modules, strings, body hashes and ITE access signatures | no |
+| `psp-dir.py` | List AMD PSP directories, payload sizes and flash ranges in a SPI image | no |
+| `size-budget.py` | Report and prune the PEI/DXE module budget of a UEFIExtract tree | no |
+| `gen1-build.py` | Build 8 MiB Gen 1 images: drop modules, optionally insert the V9 PEI closure | yes (writes a ROM) |
 | `build-site.py` | Build the static GitHub Pages site in `site/` from `README.md` and `docs/` | no |
 | `ffs-assemble.py` | Build a full FFS file from a UEFIExtract module tree | no |
 | `ffs-replace.py` | Replace one FFS file inside an FV, including inside LZMA DXE volumes | no |
@@ -137,6 +140,65 @@ string list. Exit status is always 0.
 
 See [`superio.md`](superio.md) and [`memory-training.md`](memory-training.md)
 for how to interpret the result.
+
+### `psp-dir.py` — AMD PSP directory map
+
+```sh
+python3 tools/psp-dir.py <image> [--entries]
+```
+
+Finds every `$PSP` directory in a SPI flash image, validates its 16-byte
+entries against the image size, and prints each directory's payload total.
+PSP entries use addresses in the SPI MMIO window, so the tool derives the
+base from the image size (`4 GiB - size`: `0xFF800000` for 8 MiB,
+`0xFF000000` for 16 MiB) and reports flash offsets. `--entries` prints
+every validated entry. The final union counts overlapping primary and
+recovery directories once.
+
+This is what produced the PSP tables in
+[`firmware-map-gen1.md`](firmware-map-gen1.md) and the PSP budget in its
+AGESA-transplant section.
+
+### `size-budget.py` — module budget of a firmware tree
+
+```sh
+python3 tools/size-budget.py <tree> [--drop REGEX]... [--compress RATIO] [--top N]
+```
+
+Walks a UEFIExtract tree, keeps only PEI/DXE/SMM modules (containers are
+counted by their parents, so the total never exceeds the image size),
+dedupes by name and subtype, and prints the total split into PEI and
+DXE/SMM. `--drop` removes modules matching a regex (case-sensitive, so
+family tags like `RV` do not match inside ordinary words) and reports the
+savings plus the largest casualties. `--compress` divides the DXE/SMM
+total by a measured LZMA ratio to estimate its on-flash cost.
+
+It produced the avenue estimates in
+[`8mb-port-plan.md`](8mb-port-plan.md) and the Gen 1/donor module totals
+in [`firmware-map-gen1.md`](firmware-map-gen1.md).
+
+### `gen1-build.py` — build 8 MiB Gen 1 images
+
+```sh
+python3 tools/gen1-build.py <base-8m> <out> --tree <base-tree> \
+  --drop REGEX [--drop REGEX]... [--v9-insert <donor-tree>] [-v]
+```
+
+`--drop` matches module names from the base tree. Without `--v9-insert`,
+each dropped file is replaced in place by a same-size FFS pad, so no PEI
+offset moves. With `--v9-insert`, the PEI volume is repacked: AGESA V1 PEI
+modules are removed, the donor's Matisse/Cezanne PEI modules are inserted,
+and the trailing AP pad is resized so the Volume Top File stays at its
+absolute address. The nested LZMA DXE volume is dropped-and-repacked in
+both modes and recompressed into its existing slot. Everything else is
+copied byte-for-byte.
+
+The builder is pad-aware where `fv-validate.py` is not, and it adjusts
+new FFS headers to AMI's checksum convention (header sum `0xA2`, not
+EDK2's `0x00`). It refuses to write an image if the PEI volume overflows,
+the DXE payload no longer fits, or the rebuilt volume fails its structural
+check. It produced `roms/m715q-8m-v1.rom` and `-v2.rom`; see
+[`transplant-log.md`](transplant-log.md).
 
 ## Documentation site
 

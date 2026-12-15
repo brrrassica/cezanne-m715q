@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""Build experimental 8 MiB images for the M715q Gen 1.
+
+Usage:
+  gen1-build.py <base-8m> <out> --drop REGEX [--drop REGEX]...
+                [--v9-insert <donor-tree>] [--tree <base-tree>] [-v]
+
+Steps:
+  1. PEI FV (uncompressed, 0x680000): drop matching modules.
+     With --v9-insert, remove AGESA V1 PEI modules, insert the donor's
+     Matisse/Cezanne PEI closure, and shrink the trailing AP-data pad so
+     the Volume Top File stays at its absolute address.
+     Without it, dropped files become same-size FFS pad files (no layout
+     change at all).
+  2. Nested DXE FV (LZMA inside the main FV): drop matching modules,
+     repack, recompress into the existing section slot.
+  3. Everything else is copied byte-for-byte.
+
+--tree supplies module names for the base image (a UEFIExtract tree);
+without it only GUIDs are known and nothing can be matched by name.
+Exit status is non-zero if a requested drop matched nothing, the PEI
+volume overflows, or the recompressed DXE payload does not fit.
+"""
+import hashlib
+import importlib.util
+import os
+import re
+import sys
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ffsr = load("ffsr", "ffs-replace.py")
+ffsa = load("ffsa", "ffs-assemble.py")
+
+# FV locations in the 8 MiB M11KT53A image. The FV headers all carry the
+# generic FFS2 filesystem GUID, so they are identified by offset, which is
+# checked against _FVH and the expected length.
+PEI_FV_BASE = 0x680000
+PEI_FV_LEN = 0x180000
+MAIN_FV_BASE = 0x187000
+V1_AGESA_PEI = re.compile(r"^(AmdProcessorInitPeim|AmdInitPostPeim)$")
+# Matisse/Cezanne PEI closure: AGESA families the port needs, excluding
+# other CPU generations. This is a name filter, a lower bound on the set.
+V9_PEI_KEEP = re.compile(r"(Am4|Czn|Mts|Zen3|Mem|Nbio|Smu|Fabric)")
+# Family tags as they actually appear in donor module names (CamelCase or
+# acronym): Rn/Rv/Zp/Ssp/RN/RV/ZP/SSP/VMR.
+V9_PEI_DROP = re.compile(r"(Rn|Rv|Zp|Ssp|RN|RV|ZP|SSP|Vmr|VMR|Summit|Raven|Renoir)")
+
+VERBOSE = False
+
+
+def log(msg):
+    if VERBOSE:
+        print(msg)
+
+
+def u16(b, o):
+    return ffsr.u16(b, o)
+
+
+def u64(b, o):
+    return ffsr.u64(b, o)
+
+
+def align8(n):
+    return (n + 7) & ~7
+
+
+def check_fv(rom, base, length):
+    if bytes(rom[base + 0x28:base + 0x2c]) != b"_FVH":
+        raise SystemExit(f"no _FVH at {base:#x}")
+    got = u64(rom, base + 0x20)
+    if got != length:
+        raise SystemExit(f"FV at {base:#x}: length {got:#x} != {length:#x}")
+    return base, length
+
+
+def name_map(tree):
+    """GUID string (upper) -> module name from a UEFIExtract tree."""
+    out = {}
+    pat = re.compile(r"^\d+ (.+)$")
+    for dp, dn, _ in os.walk(tree):
+        for d in dn:
+            m = pat.match(d)
+            if not m:
+                continue
+            info = os.path.join(dp, d, "info.txt")
+            if not os.path.exists(info):
+                continue
+            txt = open(info, errors="ignore").read()
+            g = re.search(r"File GUID: (\S+)", txt)
+            if g and "Type: File" in txt:
+                out.setdefault(g.group(1).upper(), m.group(1))
+    return out
+
+
+def check_volume(fv, base, length):
+    """Structural check that tolerates FFS pad files (unlike fv-validate)."""
+    errs = []
+    if bytes(fv[base + 0x28:base + 0x2c]) != b"_FVH":
+        return ["no _FVH"]
+    hdr_len = u16(fv, base + 0x30)
+    off, end = base + hdr_len, base + length
+    n = 0
+    while off + 24 <= end:
+        hdr = fv[off:off + 24]
+        if hdr == b"\xff" * 24:
+            if any(b != 0xFF for b in fv[off:end]):
+                errs.append(f"free space at {off:#x} is not all FF")
+            break
+        size = ffsr.u24(fv, off + 0x14)
+        if size < 24 or off + size > end:
+            errs.append(f"bad size {size:#x} at {off:#x}")
+            break
+        if off % 8:
+            errs.append(f"unaligned file at {off:#x}")
+        # AMI's FFS headers sum to 0xA2 (checksum seeded with 0xAA), not to
+        # the EDK2 0x00. Accept both conventions.
+        if sum(hdr) & 0xFF not in (0x00, 0xA2):
+            errs.append(f"header checksum invalid at {off:#x}")
+        n += 1
+        off = align8(off + size)
+    return errs
+
+
+def pad_file(size):
+    """An FFS pad file of exactly `size` bytes."""
+    if size < 24:
+        raise ValueError(f"pad file too small: {size:#x}")
+    hdr = bytearray(24)
+    hdr[0:16] = b"\xff" * 16
+    hdr[0x12] = 0xF0
+    hdr[0x13] = 0x00
+    hdr[0x14:0x17] = size.to_bytes(3, "little")
+    hdr[0x17] = 0xF8
+    hdr[0x11] = 0xAA
+    # Match AMI's convention (every stock FFS header sums to 0xA2).
+    hdr[0x10] = (0xA2 - sum(hdr)) & 0xFF
+    return bytes(hdr) + b"\xff" * (size - 24)
+
+
+def is_pad(guid_bytes):
+    return bytes(guid_bytes) == b"\xff" * 16
+
+
+def ffs_name(g, names):
+    return names.get(str(uuid.UUID(bytes_le=bytes(g))).upper(), "")
+
+
+def entry_list(buf, base):
+    out = []
+    for off, hdr, size, g in ffsr.iter_ffs(buf, base):
+        if is_pad(g) and size >= (1 << 24):
+            continue  # trailing free space
+        out.append({"off": off, "hdr": hdr, "size": size, "guid": bytes(g)})
+    return out
+
+
+def repack_entries(header, entries, extra):
+    """Lay files out after `header`, 8-byte aligned. Returns bytes."""
+    out = bytearray(header)
+    for e in entries:
+        blob = bytes(e["data"])
+        out += blob + b"\xff" * (align8(len(blob)) - len(blob))
+    for blob in extra:
+        out += blob + b"\xff" * (align8(len(blob)) - len(blob))
+    return bytes(out)
+
+
+def build_pei(rom, base, length, drops, names, donor, log_lines):
+    hdr_len = u16(rom, base + 0x30)
+    # The FV extended header (name GUID) sits at ExtHeaderOffset, which AMI
+    # places inside the first pad file. Preserve it verbatim, or UEFITool
+    # rejects the volume.
+    all_ents = entry_list(rom, base)
+    prefix_end = hdr_len
+    ext_off = u16(rom, base + 0x34)
+    if ext_off:
+        # Preserve the whole file that contains the extended header.
+        for e in all_ents:
+            if e["off"] <= base + ext_off < e["off"] + e["size"]:
+                prefix_end = max(prefix_end, e["off"] + e["size"] - base)
+    prefix = bytes(rom[base:base + prefix_end])
+    prefix += b"\xff" * (align8(len(prefix)) - len(prefix))
+    header = prefix
+    first_file = base + len(prefix)
+    ents = [e for e in all_ents if e["off"] >= first_file]
+    top = None
+    for e in ents:
+        if e["off"] + e["size"] == base + length:
+            top = e
+    if top is None:
+        raise SystemExit("PEI FV: no Volume Top File at the end")
+    body_ents = [e for e in ents if e is not top]
+
+    # Name-based removal.
+    keep = []
+    for e in body_ents:
+        nm = ffs_name(e["guid"], names)
+        if is_pad(e["guid"]):
+            continue  # pads are rebuilt from scratch
+        if any(r.search(nm) for r in drops) or (donor and V1_AGESA_PEI.search(nm)):
+            log_lines.append(f"PEI drop {nm or str(uuid.UUID(bytes_le=e['guid']))} "
+                             f"({e['size']} B)")
+            continue
+        e["data"] = bytes(rom[e["off"]:e["off"] + e["size"]])
+        e["name"] = nm
+        keep.append(e)
+
+    if donor is None:
+        # Deletion-only mode: leave every offset untouched by replacing
+        # each dropped file with a same-size pad. No PEI module moves.
+        out = bytearray(rom)
+        kept = {e["off"] for e in keep}
+        n = 0
+        for e in body_ents:
+            if e["off"] in kept or is_pad(e["guid"]):
+                continue
+            out[e["off"]:e["off"] + e["size"]] = pad_file(e["size"])
+            n += 1
+        errs = check_volume(bytes(out), base, length)
+        if errs:
+            raise SystemExit("PEI: rebuilt volume invalid:\n  " + "\n  ".join(errs))
+        log_lines.append(f"PEI: {n} files replaced by pads in place")
+        return out
+
+    inserted = []
+    if donor:
+        existing_guids = {e["guid"] for e in keep}
+        existing_names = {e["name"]: e for e in keep if e["name"]}
+        cand = []
+        seen = set()
+        for dp, dn, _ in os.walk(donor):
+            for d in dn:
+                if not re.match(r"^\d+ ", d):
+                    continue
+                info = os.path.join(dp, d, "info.txt")
+                if not os.path.exists(info):
+                    continue
+                txt = open(info, errors="ignore").read()
+                if "Type: File" not in txt or "Subtype: PEI" not in txt:
+                    continue
+                nm = re.sub(r"^\d+ ", "", d)
+                if not V9_PEI_KEEP.search(nm) or V9_PEI_DROP.search(nm):
+                    continue
+                g = re.search(r"File GUID: (\S+)", txt)
+                if not g or g.group(1).upper() in seen:
+                    continue
+                seen.add(g.group(1).upper())
+                cand.append(nm)
+        for nm in sorted(cand):
+            try:
+                ffs, guid, subtype, ftype = ffsa.assemble_module(donor, nm, 0x06)
+            except (FileNotFoundError, ValueError) as exc:
+                log_lines.append(f"PEI skip {nm}: {exc}")
+                continue
+            # ffsa builds an EDK2 checksum (header sums to 0); AMI headers
+            # sum to 0xA2.
+            ffs = bytearray(ffs)
+            ffs[0x10] = (ffs[0x10] + 0xA2) & 0xFF
+            ffs = bytes(ffs)
+            if guid.bytes_le in existing_guids:
+                log_lines.append(f"PEI skip {nm}: GUID already present")
+                continue
+            if nm in existing_names:
+                old = existing_names[nm]
+                keep.remove(old)
+                existing_guids.discard(old["guid"])
+                log_lines.append(f"PEI replace {nm}: removed old "
+                                 f"{old['size']} B, inserting {len(ffs)} B")
+            else:
+                log_lines.append(f"PEI insert {nm}: {len(ffs)} B")
+            inserted.append(ffs)
+            existing_guids.add(guid.bytes_le)
+        ins_guids = [bytes(f[0:16]) for f in inserted]
+        if len(set(ins_guids)) != len(ins_guids):
+            raise SystemExit("PEI: duplicate GUID in the inserted set")
+
+    top_off = top["off"]
+    old_pad = sum(e["size"] for e in body_ents if is_pad(e["guid"]))
+    used = len(header) + sum(align8(len(e["data"])) for e in keep) \
+        + sum(align8(len(x)) for x in inserted)
+    pad_size = top_off - base - used
+    if pad_size < 0:
+        raise SystemExit(f"PEI volume overflow by {-pad_size} B: "
+                         f"would have to delete the AP pad")
+    extra = list(inserted)
+    if pad_size:
+        if pad_size < 24:
+            raise SystemExit(f"PEI: leftover {pad_size} B cannot hold a pad header")
+        extra.append(pad_file(pad_size))
+    log_lines.append(f"PEI pad/free region: {pad_size:,} B (was {old_pad:,} B)")
+    new = repack_entries(header, keep, extra)
+    assert len(new) == top_off - base
+    out = bytearray(rom)
+    out[base:top_off] = new
+    errs = check_volume(bytes(out), base, length)
+    if errs:
+        raise SystemExit("PEI: rebuilt volume invalid:\n  " + "\n  ".join(errs))
+    return out
+
+
+def patch_dxe(rom, names, drops, log_lines):
+    """Drop modules from the nested LZMA DXE volume, repack, recompress."""
+    # Find the LZMA section whose payload is the big DXE FV.
+    target = None
+    for base, _ in [(MAIN_FV_BASE, None)]:
+        for off, hdr, size, _g in ffsr.iter_ffs(rom, base):
+            p = off + hdr
+            end = off + size
+            while p + 4 <= end:
+                ssz = ffsr.u24(rom, p)
+                if ssz in (0, 0xFFFFFF) or p + ssz > end:
+                    break
+                if rom[p + 3] == 0x02 and bytes(rom[p + 4:p + 20]) == ffsr.LZMA_GUID:
+                    body = bytes(rom[p + 0x18:p + ssz])
+                    try:
+                        data, filt = ffsr._lzma_decompress(body)
+                    except Exception:
+                        p = (p + ssz + 3) & ~3
+                        continue
+                    if data.find(b"_FVH") >= 0 and len(data) > 0x100000:
+                        target = (p, ssz, body, data, filt)
+                        break
+                p = (p + ssz + 3) & ~3
+            if target:
+                break
+    if not target:
+        raise SystemExit("DXE: compressed volume not found")
+    p, ssz, body, data, filt = target
+    fv_base = data.find(b"_FVH") - 0x28
+    fv_len = u64(data, fv_base + 0x20)
+    hdr_len = u16(data, fv_base + 0x30)
+    header = bytes(data[fv_base:fv_base + hdr_len])
+    ents = entry_list(data, fv_base)
+    keep = []
+    for e in ents:
+        nm = ffs_name(e["guid"], names)
+        if is_pad(e["guid"]):
+            continue
+        if any(r.search(nm) for r in drops):
+            log_lines.append(f"DXE drop {nm} ({e['size']} B)")
+            continue
+        e["data"] = bytes(data[e["off"]:e["off"] + e["size"]])
+        keep.append(e)
+    new_fv = bytearray(header)
+    for e in keep:
+        blob = e["data"]
+        new_fv += blob + b"\xff" * (align8(len(blob)) - len(blob))
+    new_fv += b"\xff" * (fv_len - len(new_fv))
+    errs = check_volume(bytes(new_fv), 0, fv_len)
+    if errs:
+        raise SystemExit("DXE: rebuilt volume invalid:\n  " + "\n  ".join(errs))
+    new_data = bytes(data[:fv_base]) + bytes(new_fv)
+    new_body = ffsr._lzma_compress(new_data, filt, len(body))
+    if new_body is None:
+        raise SystemExit("DXE: recompressed payload does not fit the slot")
+    out = bytearray(rom)
+    out[p + 0x18:p + ssz] = new_body
+    log_lines.append(f"DXE: {len(ents)} entries -> {len(keep)}, "
+                     f"{len(body):,} B slot, recompressed {len(new_body):,} B "
+                     f"(decoded {len(new_data):,} B)")
+    return out
+
+
+def main():
+    global VERBOSE
+    args = sys.argv[1:]
+    drops = []
+    donor = tree = None
+    verbose = False
+    pos = []
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--drop":
+            drops.append(re.compile(args[i + 1]))
+            i += 2
+        elif a == "--v9-insert":
+            donor = args[i + 1]
+            i += 2
+        elif a == "--tree":
+            tree = args[i + 1]
+            i += 2
+        elif a in ("-v", "--verbose"):
+            verbose = True
+            i += 1
+        else:
+            pos.append(a)
+            i += 1
+    if len(pos) != 2:
+        print(__doc__)
+        return 2
+    VERBOSE = verbose
+    base_path, out_path = pos
+    rom = bytearray(open(base_path, "rb").read())
+    if len(rom) != 8 * 1024 * 1024:
+        print(f"expected 8 MiB, got {len(rom):#x}")
+        return 2
+    names = name_map(tree) if tree else {}
+    log_lines = []
+
+    pei = check_fv(rom, PEI_FV_BASE, PEI_FV_LEN)
+    rom = build_pei(rom, pei[0], pei[1], drops, names, donor, log_lines)
+    rom = patch_dxe(rom, names, drops, log_lines)
+
+    for line in log_lines:
+        print(line)
+    if not any("drop" in l or "insert" in l or "replace" in l for l in log_lines):
+        print("nothing matched: check --tree and --drop")
+        return 1
+    out = bytes(rom)
+    open(out_path, "wb").write(out)
+    print(f"wrote {out_path}: {len(out):,} B, sha256 {hashlib.sha256(out).hexdigest()}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

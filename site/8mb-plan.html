@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fitting into 8 MiB · M715q firmware notes</title>
+<meta name="description" content="Measured size budget, strategy choice, and the pruning catalogue.">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="assets/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="assets/site.webmanifest">
+<meta name="theme-color" content="#a8480a">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="topbar">
+  <button class="menu-toggle" id="menu-toggle" aria-controls="sidebar" aria-expanded="false">Menu</button>
+  <a class="brand" href="index.html"><span class="brand-mark">M715q</span> <span class="brand-sub">firmware notes</span></a>
+  <div class="search"><input id="filter" type="search" placeholder="Filter topics…" aria-label="Filter topics"></div>
+  <a class="gh" href="https://github.com/brrrassica/cezanne-m715q">GitHub ↗</a>
+</header>
+<div class="layout">
+<nav class="sidebar" id="sidebar" aria-label="Topics">
+<div class="side-group"><p class="side-label">Start here</p><ul>
+<li><a href="overview.html">Overview</a></li>
+<li><a href="status.html">Status</a></li>
+<li><a href="compatibility.html">Hardware &amp; compatibility</a></li>
+<li><a href="recovery.html">Recovery</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">The project</p><ul>
+<li><a href="porting.html">Porting strategy</a></li>
+<li><a href="modding-plan.html">Modding plan</a></li>
+<li><a class="active" href="8mb-plan.html">Fitting into 8 MiB</a></li>
+<li><a href="build-history.html">Build history</a></li>
+<li><a href="tools.html">Tools</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
+<li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="firmware-map-gen1.html">Firmware map (Gen 1)</a></li>
+<li><a href="power-delivery.html">Power delivery</a></li>
+<li><a href="superio.html">Super I/O</a></li>
+<li><a href="memory-training.html">Memory training</a></li>
+<li><a href="power-limits.html">Power limits</a></li>
+<li><a href="ctdp.html">cTDP &amp; CBS limits</a></li>
+<li><a href="eco-mode.html">Eco Mode</a></li>
+</ul></div>
+<div class="side-group"><p class="side-label">Reference</p><ul>
+<li><a href="glossary.html">Glossary</a></li>
+<li><a href="docs-index.html">Documentation index</a></li>
+</ul></div>
+</nav>
+<main id="content" class="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>The project</span> <span>/</span> <span aria-current="page">Fitting into 8 MiB</span></nav>
+<article class="prose">
+<h1 id="8-mib-port-plan-making-the-zen-3-image-fit">8 MiB port plan: making the Zen 3 image fit</h1>
+<p>Goal: before swapping in a 16 MiB SPI flash, determine whether a Cezanne/Matisse-capable image can be squeezed into the mule's 8 MiB <code>W25Q64FW</code>, and plan that attempt in detail.</p>
+<p>This is a plan, not a result. Every byte count below comes from the two images in this repo (the 8 MiB Gen 1 dump and the 16 MiB AB350M-HDV donor) and is reproducible with <code>tools/size-budget.py</code>, <code>tools/psp-dir.py</code> and <code>tools/fvmap.py</code>. Estimates are labelled as such.</p>
+<h2 id="1-target-feature-set">1. Target feature set</h2>
+<p>The smallest image that is still worth booting:</p>
+<ul>
+<li>M715q Gen 1 board support: FCH, IT8738 Super I/O, SPI protection.</li>
+<li>Matisse (Ryzen 5 3600), headless.</li>
+<li>Cezanne (Ryzen 5 5600G / 5700G), iGPU optional.</li>
+<li>Memory training from SPD.</li>
+<li>The CBS setup page, so cTDP can be set without a guessed SMU message.</li>
+<li>USB, SATA/NVMe, serial console, external SPI recovery.</li>
+</ul>
+<p>Explicitly droppable: Raven/Summit/Pinnacle/Threadripper CPU support, network boot, RAID, TPM/Secure Boot, fingerprint and HDD security, OEM badging, legacy CSM, the second PSP recovery directory.</p>
+<h2 id="2-measured-baseline">2. Measured baseline</h2>
+<h3 id="21-gen-1-8-mib-image">2.1 Gen 1 8 MiB image</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th style="text-align: right;">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Whole flash</td>
+<td style="text-align: right;">8,388,608 B</td>
+</tr>
+<tr>
+<td>Non-<code>FF</code> (programmed)</td>
+<td style="text-align: right;">4,685,223 B (55.85 %)</td>
+</tr>
+<tr>
+<td><code>FF</code> (erased)</td>
+<td style="text-align: right;">3,703,385 B (44.15 %)</td>
+</tr>
+<tr>
+<td>Free inside UEFI FVs</td>
+<td style="text-align: right;">2,806,566 B (2.68 MiB)</td>
+</tr>
+<tr>
+<td>Free in the PSP region</td>
+<td style="text-align: right;">378,064 B (0.36 MiB)</td>
+</tr>
+<tr>
+<td><strong>Free on flash</strong></td>
+<td style="text-align: right;"><strong>3,184,630 B (3.04 MiB)</strong></td>
+</tr>
+<tr>
+<td>Unique PEI/DXE/SMM modules</td>
+<td style="text-align: right;">384, 6.96 MiB total</td>
+</tr>
+<tr>
+<td>… of which PEI</td>
+<td style="text-align: right;">785,186 B (0.75 MiB)</td>
+</tr>
+<tr>
+<td>… of which DXE/SMM</td>
+<td style="text-align: right;">6,516,883 B (6.21 MiB)</td>
+</tr>
+</tbody>
+</table>
+<p>The PEI FV is uncompressed: 0.75 MiB of PEI modules against 0.76 MiB of used PEI FV space. The nested DXE FV is LZMA-compressed: 2,836,343 B on flash expands to 9,420,800 B, a <strong>3.32:1</strong> ratio.</p>
+<h3 id="22-donor-16-mib-image">2.2 Donor 16 MiB image</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th style="text-align: right;">Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Whole flash</td>
+<td style="text-align: right;">16,777,216 B</td>
+</tr>
+<tr>
+<td>Non-<code>FF</code> (programmed)</td>
+<td style="text-align: right;">12,721,148 B (75.82 %)</td>
+</tr>
+<tr>
+<td><code>FF</code> (erased)</td>
+<td style="text-align: right;">4,056,068 B (24.18 %)</td>
+</tr>
+<tr>
+<td>Free inside FVs</td>
+<td style="text-align: right;">3,720,705 B (3.55 MiB)</td>
+</tr>
+<tr>
+<td>Unique PEI/DXE/SMM modules</td>
+<td style="text-align: right;">515, 11.52 MiB total</td>
+</tr>
+<tr>
+<td>… of which PEI</td>
+<td style="text-align: right;">1,684,106 B (1.61 MiB)</td>
+</tr>
+<tr>
+<td>… of which DXE/SMM</td>
+<td style="text-align: right;">10,396,056 B (9.91 MiB)</td>
+</tr>
+<tr>
+<td>Microcode files</td>
+<td style="text-align: right;">19, 70,272 B (68.6 KiB)</td>
+</tr>
+<tr>
+<td>PSP directory 0 / 1 payload</td>
+<td style="text-align: right;">1,115 / 1,350 KiB</td>
+</tr>
+</tbody>
+</table>
+<p>The donor has 192 LZMA-compressed sections. Individual ratios vary widely (median 1.17 overall, because many sections are tiny); the large DXE volume section measures 42,035 B on flash for 94,224 B decompressed, <strong>2.24:1</strong>. Plan with 2.2 and measure each build.</p>
+<h3 id="23-the-budget-model-this-corrects-the-earlier-verdict">2.3 The budget model (this corrects the earlier verdict)</h3>
+<p>The earlier comparison put ~3 MiB of uncompressed AGESA modules against ~3 MiB of on-flash free space. That is pessimistic for the DXE half: DXE modules live in a compressed volume, so their flash cost is roughly their size divided by 2.2–3.3. The PEI half is the opposite: in the Gen 1 image it is stored uncompressed, so 1 byte saved there is 1 byte on flash.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Consequence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DXE/SMM savings ≈ nominal / 2.2–3.3</td>
+<td>deleting 1 MiB of DXE buys ~0.3–0.45 MiB of flash</td>
+</tr>
+<tr>
+<td>PEI savings = nominal</td>
+<td>deleting 1 MiB of PEI buys 1 MiB of flash</td>
+</tr>
+<tr>
+<td>PSP payloads are signed blobs</td>
+<td>pruning them is not a size exercise, it is a signing question</td>
+</tr>
+<tr>
+<td>NVAR is raw</td>
+<td>128 KiB per store, 1:1</td>
+</tr>
+</tbody>
+</table>
+<p>So the capacity question is much more favourable than the earlier uncompressed comparison suggested. The binding constraints are the PEI half, the PSP region, and compatibility.</p>
+<h2 id="3-base-strategy">3. Base strategy</h2>
+<h3 id="s1-prune-the-donor-v9-image-down-to-8-mib">S1: prune the donor V9 image down to 8 MiB</h3>
+<p>Start from the Cezanne-capable AB350M-HDV image, delete unused CPU families and features, repack the FVs to their used size, and add M715q board support.</p>
+<ul>
+<li>Pro: the AGESA generation already matches the target CPUs.</li>
+<li>Con: no M715q board support; the donor is an ASRock board with a different SIO, FCH wiring and power design. The unclassified dense region below <code>0x940000</code> must be understood first.</li>
+</ul>
+<h3 id="s2-keep-the-gen-1-skeleton-and-insert-the-v9-agesa-closure">S2: keep the Gen 1 skeleton and insert the V9 AGESA closure</h3>
+<p>Keep the 8 MiB M715q image (PEI/DXE framework, FCH, IT8738, Lenovo glue, NVAR, compressed DXE FV) and replace the AGESA V1 stack with the V9 modules needed for Matisse/Cezanne.</p>
+<ul>
+<li>Pro: it already fits the board, fits 8 MiB, has 3.04 MiB free, and its DXE FV is compressed (so inserted DXE modules cost ~⅓).</li>
+<li>Pro: the board-specific drivers stay.</li>
+<li>Con: the Gen 1 PEI/DXE framework must satisfy the V9 modules' PPI/protocol dependencies. This is the architectural risk.</li>
+</ul>
+<h3 id="decision">Decision</h3>
+<p><strong>Do S2 first.</strong> It is the only strategy whose size budget is already positive and whose board support is already present. Use the donor as a module source. Keep S1 as the fallback, and keep the 16 MiB chip swap as the clean way to run a full V9 image.</p>
+<h2 id="4-avenue-catalogue">4. Avenue catalogue</h2>
+<p>Each avenue lists its estimated flash saving, confidence, risk, and how it is verified. "DXE" savings are nominal module bytes; the flash saving is that divided by the measured compression ratio.</p>
+<h3 id="tier-0-measure-first">Tier 0: measure first</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Avenue</th>
+<th>Effect</th>
+<th>Confidence</th>
+<th>Verify</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M0</td>
+<td>Classify the donor region <code>0x2bc000–0x940000</code> (~6.5 MiB dense content, 92 <code>MZ</code> headers, <code>$PSP</code> strings)</td>
+<td>decides whether S1 can repack at all</td>
+<td>high need</td>
+<td>strings, entropy, decompression attempts, compare with PSP payloads</td>
+</tr>
+<tr>
+<td>M1</td>
+<td>Determine which <code>CbsSetupDxe*</code> / family modules actually run for Matisse and Cezanne</td>
+<td>prevents deleting shared code</td>
+<td>medium</td>
+<td>runtime log or module dependency analysis</td>
+</tr>
+<tr>
+<td>M2</td>
+<td>Record the real on-flash delta of every build</td>
+<td>replaces estimates</td>
+<td>high</td>
+<td><code>fvmap.py</code> + free-space diff</td>
+</tr>
+</tbody>
+</table>
+<h3 id="tier-1-deletions-that-cost-no-target-function">Tier 1: deletions that cost no target function</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Drop</th>
+<th style="text-align: right;">Nominal</th>
+<th style="text-align: right;">Flash est.</th>
+<th>Confidence</th>
+<th>Risk</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>Fingerprint stack (<code>VfsFingerPrintDevice</code>, <code>UpekFingerPrintDevice</code>, …)</td>
+<td style="text-align: right;">707 KiB (Gen 1)</td>
+<td style="text-align: right;">0.21 MiB</td>
+<td>high</td>
+<td>none for headless</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>Network boot (<code>Ip4</code>, <code>Ip6</code>, <code>Tcp</code>, <code>UefiPxe</code>, <code>HttpBoot</code>, <code>CrbPxe</code>, Realtek UEFI)</td>
+<td style="text-align: right;">~1.2 MiB (donor)</td>
+<td style="text-align: right;">0.55 MiB</td>
+<td>high</td>
+<td>no PXE/HTTP boot</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>TPM/TCG/crypto (<code>Tcg2Dxe</code>, <code>Tpm20PlatformDxe</code>, <code>CryptoSMM</code>, <code>CryptoDXE</code>, <code>TrEEPei</code>)</td>
+<td style="text-align: right;">~0.35 MiB</td>
+<td style="text-align: right;">0.16 MiB</td>
+<td>high</td>
+<td>no Secure Boot/TPM</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>RAID and CSM (<code>UefiRaid</code>, <code>CsmDxe</code>, video option ROMs)</td>
+<td style="text-align: right;">~0.4 MiB</td>
+<td style="text-align: right;">0.18 MiB</td>
+<td>high</td>
+<td>UEFI-only boot</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>OEM extras (<code>LEMHddSecurity*</code>, <code>HddSecurity</code>, <code>*Badging*</code>, <code>LenovoEDU</code>)</td>
+<td style="text-align: right;">~0.1 MiB</td>
+<td style="text-align: right;">0.03 MiB</td>
+<td>high</td>
+<td>none</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>Microcode for non-target families</td>
+<td style="text-align: right;">68.6 KiB total donor; keep MTS+CZN</td>
+<td style="text-align: right;">≤0.03 MiB</td>
+<td>medium</td>
+<td>none if the subset is right</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>Non-target CPU family stacks (SSP/ZP/RV/RN/Summit/Raven/Renoir)</td>
+<td style="text-align: right;">1.18 MiB (PEI 0.27, DXE 0.92)</td>
+<td style="text-align: right;">0.27 + 0.42 = 0.69 MiB</td>
+<td>medium</td>
+<td>shared code must be verified (M1)</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>The second PSP directory (recovery copy)</td>
+<td style="text-align: right;">1.35 MiB</td>
+<td style="text-align: right;">1.35 MiB</td>
+<td>high</td>
+<td>loses PSP recovery; external programmer remains</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>One of the two 128 KiB NVAR stores</td>
+<td style="text-align: right;">128 KiB</td>
+<td style="text-align: right;">128 KiB</td>
+<td>medium</td>
+<td>needs a single-store layout</td>
+</tr>
+</tbody>
+</table>
+<p>Measured with the actual trees: dropping 29 non-essential Gen 1 modules (fingerprint, network, TPM, CSM, RAID) removes 1.43 MiB nominal (PEI 0.08, DXE 1.35), about 0.4 MiB on flash. Big nominal numbers in a compressed volume are not big flash numbers.</p>
+<h3 id="tier-2-structural">Tier 2: structural</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Avenue</th>
+<th>Saving</th>
+<th>Confidence</th>
+<th>Risk</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S1</td>
+<td>Repack FVs to used size instead of fixed 4.9/2 MiB (donor has 3.55 MiB internal free)</td>
+<td>up to 3.55 MiB</td>
+<td>high</td>
+<td>medium: FV addresses change</td>
+</tr>
+<tr>
+<td>S2</td>
+<td>Menu pruning: <code>Setup</code>, <code>AMITSE</code>, <code>HiiDatabase</code>, unused <code>CbsSetupDxe*</code>, <code>AodSetupDxe</code></td>
+<td>0.3–0.6 MiB flash</td>
+<td>medium</td>
+<td>loses setup pages; keep CBS/cTDP</td>
+</tr>
+<tr>
+<td>S3</td>
+<td>Drop the iGPU/GOP path when headless-only</td>
+<td>small (GOP ~24 KiB PEI + VBIOS)</td>
+<td>medium</td>
+<td>no 5000G iGPU output</td>
+</tr>
+<tr>
+<td>S4</td>
+<td>Deduplicate identical modules stored in more than one FV</td>
+<td>unknown, 0–0.3 MiB</td>
+<td>medium</td>
+<td>must keep per-phase copies</td>
+</tr>
+<tr>
+<td>S5</td>
+<td>Strip UI/version pad sections and align modules to 4 KiB only where required</td>
+<td>0.05–0.15 MiB</td>
+<td>medium</td>
+<td>tooling must preserve checksums</td>
+</tr>
+<tr>
+<td>S6</td>
+<td>Reclaim the PEI <code>Startup AP data padding file</code> (780,400 B, of which 776,480 B is free)</td>
+<td>up to 0.74 MiB</td>
+<td>low</td>
+<td>high: AP startup data may be reserved</td>
+</tr>
+<tr>
+<td>S7</td>
+<td>Prune PSP payloads (unused family firmware)</td>
+<td>up to 0.3 MiB</td>
+<td>low</td>
+<td>very high: signed/verified blobs</td>
+</tr>
+</tbody>
+</table>
+<h3 id="tier-3-last-resort">Tier 3: last resort</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Avenue</th>
+<th>Saving</th>
+<th>Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1</td>
+<td>Support one CPU family only (Matisse <strong>or</strong> Cezanne)</td>
+<td>~0.3–0.5 MiB</td>
+<td>halves the project's value</td>
+</tr>
+<tr>
+<td>L2</td>
+<td>Remove SMM (<code>FchSmmInit</code> 283 KiB, <code>UsbRtSmm</code> 187 KiB, <code>NvramSmm</code>, <code>SmiFlash</code>, …)</td>
+<td>~1.5 MiB nominal, ~0.5 MiB flash</td>
+<td>loses SPI locking and runtime services; likely unbootable</td>
+</tr>
+<tr>
+<td>L3</td>
+<td>Remove <code>Setup</code> entirely, ship fixed CMOS defaults</td>
+<td>~0.5 MiB nominal</td>
+<td>no cTDP page, no user configuration</td>
+</tr>
+<tr>
+<td>L4</td>
+<td>Drop all network/USB/TPM and boot from SATA only</td>
+<td>~0.5 MiB</td>
+<td>minimal BDS</td>
+</tr>
+</tbody>
+</table>
+<h3 id="on--os-and-compiler-flags">On <code>-Os</code> and compiler flags</h3>
+<p><code>-Os</code> does not apply to the AGESA blobs: they are prebuilt PE32 binaries shipped by AMD/Lenovo, and this repo contains no AGESA source to rebuild. The applicable equivalents are selection (drop modules), compression (keep the DXE FV compressed), and section stripping (S5). If the project ever moves to coreboot or an open AGESA source tree, <code>-Os</code>, LTO and section GC become real levers; that is a different project.</p>
+<h2 id="5-budget-roll-up">5. Budget roll-up</h2>
+<h3 id="s2-conservative">S2, conservative</h3>
+<table>
+<thead>
+<tr>
+<th>Line</th>
+<th style="text-align: right;">MiB</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Free today (UEFI + PSP)</td>
+<td style="text-align: right;">3.04</td>
+</tr>
+<tr>
+<td>+ D1–D5 deletions (flash effect)</td>
+<td style="text-align: right;">0.49</td>
+</tr>
+<tr>
+<td>+ remove AGESA V1 (PEI 0.38 + DXE 0.09)</td>
+<td style="text-align: right;">0.47</td>
+</tr>
+<tr>
+<td><strong>Available for V9</strong></td>
+<td style="text-align: right;"><strong>4.00</strong></td>
+</tr>
+<tr>
+<td>− V9 PEI closure (broad subset)</td>
+<td style="text-align: right;">0.90</td>
+</tr>
+<tr>
+<td>− V9 DXE closure ((2.13 − 0.38) / 2.2)</td>
+<td style="text-align: right;">0.84</td>
+</tr>
+<tr>
+<td><strong>Margin</strong></td>
+<td style="text-align: right;"><strong>2.26</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Even if the real closure is twice the estimate (~3.5 MiB), the image still fits. If it is three times, reclaim S6 or L3.</p>
+<h3 id="s2-aggressive">S2, aggressive</h3>
+<p>Adds S2 menus (0.45), S6 AP pad (0.74) and D7 family stacks (0.69): margin ≈ 4.1 MiB. This is more than enough, which is why size should not be the reason the 8 MiB attempt fails.</p>
+<h3 id="s1-repack">S1, repack</h3>
+<table>
+<thead>
+<tr>
+<th>Line</th>
+<th style="text-align: right;">MiB</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Donor main FV used</td>
+<td style="text-align: right;">4.78</td>
+</tr>
+<tr>
+<td>Donor PEI FV used</td>
+<td style="text-align: right;">0.84</td>
+</tr>
+<tr>
+<td>NVAR (one store)</td>
+<td style="text-align: right;">0.13</td>
+</tr>
+<tr>
+<td>One PSP directory</td>
+<td style="text-align: right;">1.12</td>
+</tr>
+<tr>
+<td>Microcode</td>
+<td style="text-align: right;">0.07</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td style="text-align: right;"><strong>6.94</strong></td>
+</tr>
+<tr>
+<td>Slack in 8 MiB</td>
+<td style="text-align: right;"><strong>1.06</strong></td>
+</tr>
+</tbody>
+</table>
+<p>This fits only if the unclassified region (M0) is not required. With the second PSP directory it is 8.29 MiB and does not fit.</p>
+<h2 id="6-execution-phases-and-gates">6. Execution phases and gates</h2>
+<p>Every phase ends with a build, a static check, and where possible a mule boot. Do not start a phase until the previous gate passes.</p>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Work</th>
+<th>Gate (evidence)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>M0–M2: classify the donor region, determine the active family modules, record baselines</td>
+<td>written table of every region and module set</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Pure-deletion Gen 1 image (D1–D5 only), stock AGESA</td>
+<td>image built: <code>roms/m715q-8m-v1.rom</code>. Boot gate (supported 35 W CPU, external reflash) not yet met</td>
+</tr>
+<tr>
+<td>2</td>
+<td>V9 PEI closure assembled statically (no boot)</td>
+<td>image built: <code>roms/m715q-8m-v2.rom</code>. PEI FV fits (898,504 B pad/free region), no duplicate module GUIDs, DXE unchanged from v1</td>
+</tr>
+<tr>
+<td>3</td>
+<td>V9 PEI swap, DXE still V1</td>
+<td>POST or a documented halt with serial/beep evidence</td>
+</tr>
+<tr>
+<td>4</td>
+<td>V9 DXE swap</td>
+<td>reaches BDS</td>
+</tr>
+<tr>
+<td>5</td>
+<td>3600 headless, then Cezanne</td>
+<td>OS boot, power cap settable</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Only if 5 fails on 8 MiB</td>
+<td>16 MiB chip swap (<code>firmware-map-gen1.md</code> §Fitting a 16 MiB SPI flash)</td>
+</tr>
+</tbody>
+</table>
+<p>Phase 1 is the cheapest useful experiment: it proves the build, flash, and recovery loop and gives a measured baseline for every later delta.</p>
+<h2 id="7-risks-and-stop-conditions">7. Risks and stop conditions</h2>
+<table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Brick the only 8 MiB mule</td>
+<td>External 1.8 V programmer, stock dump verified six times, never flash the daily unit</td>
+</tr>
+<tr>
+<td>No POST diagnosis</td>
+<td>Piezo speaker, serial header, NIC LED, USB enumeration</td>
+</tr>
+<tr>
+<td>V9 modules need PPIs the Gen 1 framework lacks</td>
+<td>Phase 3 isolates PEI; keep V1 DXE until PEI proves out</td>
+</tr>
+<tr>
+<td>PSP rejects a modified layout</td>
+<td>Do not modify PSP payloads; keep the directory intact</td>
+</tr>
+<tr>
+<td>Estimate optimism</td>
+<td>Every phase measures the real image, not the model</td>
+</tr>
+</tbody>
+</table>
+<p>Stop and reassess if: the unclassified donor region turns out to be required for S1, the PEI FV cannot hold the V9 PEI closure even after S6, or the PSP rejects the image at Phase 3.</p>
+<h2 id="appendix-reproduce-the-numbers">Appendix: reproduce the numbers</h2>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/size-budget.py dumps/m715q-10m2-mule/10m2-mule-1.bin.dump</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/size-budget.py donors/asrock-ab350m-hdv-10.50/AB35HDV10.50.dump</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/size-budget.py donors/asrock-ab350m-hdv-10.50/AB35HDV10.50.dump <span class="dt">\</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--drop</span> <span class="st">&#39;SSP|ZP|RV|RN|Summit|Raven|Renoir&#39;</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/psp-dir.py dumps/m715q-10m2-mule/10m2-mule-1.bin</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/psp-dir.py donors/asrock-ab350m-hdv-10.50/AB35HDV10.50</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/fvmap.py donors/asrock-ab350m-hdv-10.50/AB35HDV10.50</span></code></pre></div>
+<p>The donor tree is regenerated with <code>uefiextract donors/asrock-ab350m-hdv-10.50/AB35HDV10.50 all</code>.</p>
+
+</article>
+<section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
+<a class="related-card" href="firmware-map-gen1.html"><span class="related-title">Firmware map (Gen 1)</span><span class="related-sum">The 8 MiB M11KT53A layout, space use, and whether AGESA fits.</span></a>
+<a class="related-card" href="status.html"><span class="related-title">Status</span><span class="related-sum">What is done, what is unverified, and what is blocked.</span></a>
+<a class="related-card" href="tools.html"><span class="related-title">Tools</span><span class="related-sum">Every script and driver: usage, inputs, outputs and caveats.</span></a></div></section>
+<nav class="pager" aria-label="Previous and next"><a class="prev" href="modding-plan.html"><span>Previous</span>Modding plan</a><a class="next" href="build-history.html"><span>Next</span>Build history</a></nav>
+</main>
+<nav class="toc" aria-label="On this page">
+<p class="toc-title">On this page</p>
+<ul>
+<li class="lvl2"><a href="#1-target-feature-set">1. Target feature set</a></li>
+<li class="lvl2"><a href="#2-measured-baseline">2. Measured baseline</a></li>
+<li class="lvl3"><a href="#21-gen-1-8-mib-image">2.1 Gen 1 8 MiB image</a></li>
+<li class="lvl3"><a href="#22-donor-16-mib-image">2.2 Donor 16 MiB image</a></li>
+<li class="lvl3"><a href="#23-the-budget-model-this-corrects-the-earlier-verdict">2.3 The budget model (this corrects the earlier verdict)</a></li>
+<li class="lvl2"><a href="#3-base-strategy">3. Base strategy</a></li>
+<li class="lvl3"><a href="#s1-prune-the-donor-v9-image-down-to-8-mib">S1: prune the donor V9 image down to 8 MiB</a></li>
+<li class="lvl3"><a href="#s2-keep-the-gen-1-skeleton-and-insert-the-v9-agesa-closure">S2: keep the Gen 1 skeleton and insert the V9 AGESA closure</a></li>
+<li class="lvl3"><a href="#decision">Decision</a></li>
+<li class="lvl2"><a href="#4-avenue-catalogue">4. Avenue catalogue</a></li>
+<li class="lvl3"><a href="#tier-0-measure-first">Tier 0: measure first</a></li>
+<li class="lvl3"><a href="#tier-1-deletions-that-cost-no-target-function">Tier 1: deletions that cost no target function</a></li>
+<li class="lvl3"><a href="#tier-2-structural">Tier 2: structural</a></li>
+<li class="lvl3"><a href="#tier-3-last-resort">Tier 3: last resort</a></li>
+<li class="lvl3"><a href="#on--os-and-compiler-flags">On -Os and compiler flags</a></li>
+<li class="lvl2"><a href="#5-budget-roll-up">5. Budget roll-up</a></li>
+<li class="lvl3"><a href="#s2-conservative">S2, conservative</a></li>
+<li class="lvl3"><a href="#s2-aggressive">S2, aggressive</a></li>
+<li class="lvl3"><a href="#s1-repack">S1, repack</a></li>
+<li class="lvl2"><a href="#6-execution-phases-and-gates">6. Execution phases and gates</a></li>
+<li class="lvl2"><a href="#7-risks-and-stop-conditions">7. Risks and stop conditions</a></li>
+<li class="lvl2"><a href="#appendix-reproduce-the-numbers">Appendix: reproduce the numbers</a></li>
+</ul></nav>
+</div>
+<footer class="footer">
+  <p>Firmware notes for the ThinkCentre M715q · <a href="https://github.com/brrrassica/cezanne-m715q">source on GitHub</a> · generated from <code>README.md</code> and <code>docs/</code> by <code>tools/build-site.py</code></p>
+</footer>
+<script src="assets/app.js"></script>
+</body>
+</html>

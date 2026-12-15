@@ -31,11 +31,13 @@
 <div class="side-group"><p class="side-label">The project</p><ul>
 <li><a href="porting.html">Porting strategy</a></li>
 <li><a href="modding-plan.html">Modding plan</a></li>
+<li><a href="8mb-plan.html">Fitting into 8 MiB</a></li>
 <li><a href="build-history.html">Build history</a></li>
 <li><a href="tools.html">Tools</a></li>
 </ul></div>
 <div class="side-group"><p class="side-label">Advanced: firmware internals</p><ul>
 <li><a href="firmware-map.html">Firmware map</a></li>
+<li><a href="firmware-map-gen1.html">Firmware map (Gen 1)</a></li>
 <li><a href="power-delivery.html">Power delivery</a></li>
 <li><a href="superio.html">Super I/O</a></li>
 <li><a href="memory-training.html">Memory training</a></li>
@@ -71,6 +73,10 @@
 <td><a href="firmware-map.html"><code>firmware-map.md</code></a></td>
 </tr>
 <tr>
+<td>understand the 8 MiB Gen 1 image</td>
+<td><a href="firmware-map-gen1.html"><code>firmware-map-gen1.md</code></a></td>
+</tr>
+<tr>
 <td>set up an M715q for modding safely</td>
 <td><a href="compatibility.html"><code>hardware-bringup.md</code></a></td>
 </tr>
@@ -81,6 +87,10 @@
 <tr>
 <td>understand the porting strategy and risks</td>
 <td><a href="modding-plan.html"><code>modding-plan.md</code></a>, <a href="porting.html"><code>firmware-porting.md</code></a></td>
+</tr>
+<tr>
+<td>squeeze the port into 8 MiB instead of swapping the chip</td>
+<td><a href="8mb-plan.html"><code>8mb-port-plan.md</code></a></td>
 </tr>
 <tr>
 <td>see exactly what each built image changed</td>
@@ -133,8 +143,18 @@
 <td>reference</td>
 </tr>
 <tr>
+<td><a href="firmware-map-gen1.html"><code>firmware-map-gen1.md</code></a></td>
+<td>Full map of the 8 MiB M11KT53A Gen 1 image: FVs, PSP directory, microcode, key modules, space utilization, AGESA-transplant feasibility</td>
+<td>reference</td>
+</tr>
+<tr>
 <td><a href="modding-plan.html"><code>modding-plan.md</code></a></td>
 <td>Excision/insertion targets, module correspondence, headless-POST halt points, CPU gating evidence, risks, verification sequence</td>
+<td>plan</td>
+</tr>
+<tr>
+<td><a href="8mb-plan.html"><code>8mb-port-plan.md</code></a></td>
+<td>Size-optimisation plan for an 8 MiB Zen 3 image: measured budget, base-strategy choice, exhaustive pruning catalogue, phased gates</td>
 <td>plan</td>
 </tr>
 <tr>
