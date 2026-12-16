@@ -210,6 +210,34 @@
 <li><code>0x4CC20</code> in NVAR #1 flapped <code>0x00</code>/<code>0x20</code> between redumps, then settled at <code>0x20</code> in two consecutive reads, confirming it is live variable data and not clip noise. All code regions (pre-NVAR, PEI tail, PXE area, main FV, free space) were byte-identical across every dump.</li>
 <li>v0 restores pre-<code>SbatLevel</code> NVRAM, so the first boot after the flash will rewrite the SB/shim variables. Readback must be compared <strong>before</strong> first power-on, never after.</li>
 </ul>
+<h2 id="flash-test-2--v0-boots-v1-flashed">Flash test 2 — v0 boots, v1 flashed</h2>
+<p><strong>v0 booted.</strong> The mule reached the UEFI firmware on the v0 image, so the control image is proven bootable end to end. This is the first built image to POST on this unit, and it clears the last "nothing has been booted" caveat.</p>
+<p>Read-back of the chip after that boot (<code>post-v0-boot.bin</code>, <code>735b39b0…</code>) differs from the v0 file at exactly:</p>
+<table>
+<thead>
+<tr>
+<th>Region</th>
+<th>Diffs vs v0 file</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NVAR #1</td>
+<td>6,785 B</td>
+</tr>
+<tr>
+<td>PSP region</td>
+<td>6,923 B</td>
+</tr>
+<tr>
+<td>every code region</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>So a normal boot rewrites only variable and memory-training stores; the flashed code stays put. That also confirms the <code>0x4910D8</code> config record and <code>SbatLevel</code> writes seen in the redumps are ordinary post-boot state.</p>
+<p><strong>v1 flashed and verified.</strong> <code>flashrom -w roms/m715q-8m-v1.rom</code> (erase/write <code>0–0x7FFFFF</code>, built-in verify passed), then an independent read-back matched <code>03d42dcbfbf0215158743093dcb48765144b862004f295207dfcce46be417122</code> byte for byte. <code>v1</code> is the deletions-only image: fingerprint, network-boot, OEM badging and HDD-security DXE modules replaced with pads, DXE LZMA payload repacked, every PEI offset preserved.</p>
+<p>Next: boot <code>v1</code>. A clean POST keeps the deletions; a failure tells us the DXE repack (not the CPU/AGESA path) is the problem, and v0 is one 2.5-minute flash away.</p>
 
 </article>
 <section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
@@ -231,6 +259,7 @@
 <li class="lvl2"><a href="#lessons">Lessons</a></li>
 <li class="lvl2"><a href="#8-mib-gen-1-builds-v1-v2">8 MiB Gen 1 builds (v1, v2)</a></li>
 <li class="lvl2"><a href="#flash-test-1--v0-control">Flash test 1 — v0 (control)</a></li>
+<li class="lvl2"><a href="#flash-test-2--v0-boots-v1-flashed">Flash test 2 — v0 boots, v1 flashed</a></li>
 </ul></nav>
 </div>
 <footer class="footer">

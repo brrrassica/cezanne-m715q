@@ -3,11 +3,11 @@
 Snapshot: 2026-12-15. This file is the single place that answers "where are
 we?" Update it whenever a workstream changes state.
 
-**One-line status:** the Gen 1 mule now **POSTs and reaches UEFI setup**
-with a 35 W Bristol Ridge A6-8570E, so hardware bring-up is unblocked; the
-65 W A8-9600 was eliminated (never POSTs, even with verified-good RAM). The
-firmware has been mapped and several transplant images have been built and
-statically validated, but **no built image has been booted yet**. The
+**One-line status:** the Gen 1 mule **POSTs and reaches UEFI setup** with a
+35 W Bristol Ridge A6-8570E, and the control image `8m-v0` **boots**, so the
+external flash/verify/recovery loop is proven on hardware. The deletions-only
+`8m-v1` is flashed and readback-verified, awaiting its boot test. The 65 W
+A8-9600 was eliminated (never POSTs, even with verified-good RAM). The
 power-cap work is researched and scaffolded, not enforced.
 
 ## Workstreams
@@ -23,15 +23,15 @@ power-cap work is researched and scaffolded, not enforced.
 | Power cap — firmware | **Researched, not enforced** | `docs/power-limit.md`, `docs/ctdp.md`, `docs/eco-mode.md`; driver scaffold in `v7` is a no-op |
 | Power cap — runtime | **Done and tested** | `tools/power-cap.sh` + `tools/tests/test-power-cap.sh` (4/4 pass) |
 | Subsystem mapping (power, SIO, memory) | **Gen-2 done; Gen-1 blocked** | `docs/power-delivery.md`, `docs/superio.md`, `docs/memory-training.md`; comparison tools ready, need the mule image |
-| 8 MiB size-optimisation plan | **v1/v2 built, unverified** | `docs/8mb-port-plan.md`; `roms/m715q-8m-v1.rom` (deletions) and `-v2.rom` (V9 PEI closure) built with `tools/gen1-build.py`; neither booted |
-| Hardware bring-up | **Unblocked** | Gen 1 mule POSTs to UEFI setup with an A6-8570E (35 W Bristol Ridge; NumLock on, BIOS `M11KT53A`). The 65 W A8-9600 never POSTs and is eliminated. `8m-v0` is flashed and readback-verified but not yet booted. The working daily M715q is not modded |
+| 8 MiB size-optimisation plan | **v0 boots; v1 flashed** | `docs/8mb-port-plan.md`; `roms/m715q-8m-v0.rom` (control) boots, `-v1.rom` (deletions) flashed and readback-verified, `-v2.rom` (V9 PEI closure) built but not flashed. All built with `tools/gen1-build.py` |
+| Hardware bring-up | **Proven loop** | Gen 1 mule POSTs to UEFI setup with an A6-8570E (35 W Bristol Ridge; NumLock on, BIOS `M11KT53A`) and boots the `8m-v0` control image. The 65 W A8-9600 never POSTs and is eliminated. Working daily M715q is not modded |
 
 ## Image matrix
 
 All images live in `roms/` and match `roms/SHA256SUMS` (verified with
 `sha256sum -c`): `v1`–`v7` are 16 MiB Gen 2, `8m-v0`–`8m-v2` are 8 MiB
-Gen 1. **None has been booted**; `8m-v0` is flashed on the mule and
-readback-verified byte-for-byte.
+Gen 1. `8m-v0` boots on the mule; `8m-v1` is flashed and readback-verified;
+the 16 MiB `v1`–`v7` remain unbooted.
 
 | Image | What it changes | Static verification |
 | --- | --- | --- |
@@ -42,8 +42,8 @@ readback-verified byte-for-byte.
 | `v5` | `v4` + donor `APCB_COPY` | pspTool valid; APCB topology is a guess |
 | `v6` | `v4` + donor `APCB` and `APCB_COPY` | pspTool valid; APCB topology is a guess |
 | `v7` | `v4` + no-op `smu-power-cap` DXE driver | 440 DXE files vs 439; 439 shared files byte-identical to `v4`; depex and PE32 checked |
-| `8m-v0` | Control: byte-identical to the pristine stock dump | flashed externally and read back byte-identical; not yet booted |
-| `8m-v1` | 8 MiB Gen 1 deletions only: fingerprint, network boot, badging, HDD security | only the DXE LZMA payload differs from the pristine dump; dropped modules absent; PSP intact |
+| `8m-v0` | Control: byte-identical to the pristine stock dump | flashed externally, read back byte-identical, **boots to UEFI setup** |
+| `8m-v1` | 8 MiB Gen 1 deletions only: fingerprint, network boot, badging, HDD security | only the DXE LZMA payload differs from the pristine dump; dropped modules absent; PSP intact; flashed and read back byte-identical, boot test pending |
 | `8m-v2` | `8m-v1` + AGESA V9 PEI closure (`AmdProcessorInitPeim`/`AmdInitPostPeim` out, Czn/Mts/Zen3 PEI in) | PEI volume re-parses, no duplicate GUIDs, DXE payload identical to `8m-v1` |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
@@ -51,13 +51,15 @@ Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 
 ## Blockers
 
-1. **Mule POSTs; no image booted yet.** The Gen 1 8 MiB unit reaches UEFI
-   setup with an A6-8570E (35 W Bristol Ridge), so board, socket, RAM and
-   video work. The 65 W A8-9600 never POSTs (no display in any RAM
-   configuration; discoloured pins) and is eliminated. Remaining runtime
-   questions - which `CbsSetupDxe*` is active, whether the NBIO/CBS page is
-   reachable, actual wall power, whether any built image POSTs - can now be
-   answered on this unit.
+1. **Built image boots; no modded image booted yet.** The Gen 1 8 MiB unit
+   reaches UEFI setup with an A6-8570E (35 W Bristol Ridge) and boots the
+   byte-identical `8m-v0` control, so board, socket, RAM, video and the
+   flash/recovery loop work. `8m-v1` is flashed and awaiting its boot test;
+   `8m-v2` has never been flashed. The 65 W A8-9600 never POSTs (no display
+   in any RAM configuration; discoloured pins) and is eliminated. Remaining
+   runtime questions - which `CbsSetupDxe*` is active, whether the NBIO/CBS
+   page is reachable, actual wall power, whether a modded image POSTs - can
+   now be answered on this unit.
 2. **No recovered `SetPptLimit` SMU message ID.** A wrong ID can hang the
    SMU, so the driver stays a no-op until it is validated on hardware.
 3. **MSR `0xC0010061` P-state limits are read-only** (error-on-write), so
@@ -69,8 +71,8 @@ Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 
 In order:
 
-1. On the mule: `8m-v0` is flashed and readback-verified. Next: boot it and
-   confirm the control POSTs, then flash and boot-test `8m-v1` (deletions).
+1. On the mule: `8m-v0` booted; `8m-v1` is flashed. Next: boot `v1` and
+   confirm the deletions POST, then decide whether `v2` is worth a flash.
 2. Flash a rescue-CPU-safe image (supported 35 W CPU first) to prove the
    image is structurally bootable, then the 3600 headless. The 8 MiB Gen 1
    unit is a hardware/recovery mule, not the AGESA V9 port target
@@ -106,8 +108,10 @@ the SPI lock behaviour on the live unit; the structural validity and
 hashes of `v1`–`v7`; the `power-cap.sh` dispatch.
 
 **Proven on hardware:** the Gen 1 mule reaches UEFI setup with an A6-8570E
-(35 W Bristol Ridge), so board, socket, RAM and video are functional with
-family 15h parts. The 65 W A8-9600 never POSTs with multiple known-good
+(35 W Bristol Ridge) and boots the `8m-v0` control image, so board, socket,
+RAM, video, external flashing and recovery are functional with family 15h
+parts. A boot rewrites only NVAR #1 and the PSP training block; every code
+region stays byte-identical. The 65 W A8-9600 never POSTs with multiple known-good
 DIMMs across single/dual channel and both slots, and its pins are
 discoloured; it is not a usable CPU.
 

@@ -209,3 +209,33 @@ Notes for later iterations:
 - v0 restores pre-`SbatLevel` NVRAM, so the first boot after the flash will
   rewrite the SB/shim variables. Readback must be compared **before** first
   power-on, never after.
+
+## Flash test 2 — v0 boots, v1 flashed
+
+**v0 booted.** The mule reached the UEFI firmware on the v0 image, so the
+control image is proven bootable end to end. This is the first built image to
+POST on this unit, and it clears the last "nothing has been booted" caveat.
+
+Read-back of the chip after that boot (`post-v0-boot.bin`, `735b39b0…`) differs
+from the v0 file at exactly:
+
+| Region | Diffs vs v0 file |
+| --- | --- |
+| NVAR #1 | 6,785 B |
+| PSP region | 6,923 B |
+| every code region | 0 |
+
+So a normal boot rewrites only variable and memory-training stores; the flashed
+code stays put. That also confirms the `0x4910D8` config record and `SbatLevel`
+writes seen in the redumps are ordinary post-boot state.
+
+**v1 flashed and verified.** `flashrom -w roms/m715q-8m-v1.rom` (erase/write
+`0–0x7FFFFF`, built-in verify passed), then an independent read-back matched
+`03d42dcbfbf0215158743093dcb48765144b862004f295207dfcce46be417122` byte for
+byte. `v1` is the deletions-only image: fingerprint, network-boot, OEM badging
+and HDD-security DXE modules replaced with pads, DXE LZMA payload repacked,
+every PEI offset preserved.
+
+Next: boot `v1`. A clean POST keeps the deletions; a failure tells us the DXE
+repack (not the CPU/AGESA path) is the problem, and v0 is one 2.5-minute flash
+away.
