@@ -176,3 +176,36 @@ Lessons:
   `checkTeImageBase: TE image base is neither zero, nor original, nor
   adjusted, nor top-swapped`; a real PEI dispatch may fail on that. This is
   the next thing to check before expecting `v2` to POST.
+
+## Flash test 1 — v0 (control)
+
+External flashing with `flashrom` over a 1.8 V CH341A-class programmer and a
+SOIC-8 clip (`W25Q64.W`, 8192 kB detected). Every read and write was done with
+the board powered down.
+
+Sequence and result:
+
+| Step | Result |
+| --- | --- |
+| Probe | `W25Q64.W`, 8192 kB |
+| Read 1 + read 2 (pre-flash) | both `314aafc8…`, byte-identical to each other |
+| Flash v0 (`flashrom -w`) | erase/write 0–0x7FFFFF, built-in verify `VERIFIED` |
+| Independent readback | `a6571025…`, byte-identical to `roms/m715q-8m-v0.rom` |
+
+The pre-flash content was the third current-state dump (`redump-3.bin`), which
+differs from the archived stock image only in writable stores (NVAR #1/#2, PSP
+NVRAM, and a 48-byte config record at `0x4910D8` in the main FV). The
+programmer/write/verify loop is therefore proven end to end on this unit, and
+the stock image lands byte-exactly.
+
+Notes for later iterations:
+
+- Per-boot NVRAM churn means a redump hash is only reproducible while the board
+  has not booted; read twice before flashing to confirm a stable image.
+- `0x4CC20` in NVAR #1 flapped `0x00`/`0x20` between redumps, then settled at
+  `0x20` in two consecutive reads, confirming it is live variable data and not
+  clip noise. All code regions (pre-NVAR, PEI tail, PXE area, main FV, free
+  space) were byte-identical across every dump.
+- v0 restores pre-`SbatLevel` NVRAM, so the first boot after the flash will
+  rewrite the SB/shim variables. Readback must be compared **before** first
+  power-on, never after.

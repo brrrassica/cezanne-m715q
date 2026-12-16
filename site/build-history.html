@@ -174,6 +174,42 @@
 <li>The FV extended header (the FV name GUID, here <code>61C0F511…</code>) lives at <code>ExtHeaderOffset</code> <em>inside AMI's first pad file</em>. Repacking must preserve that pad verbatim or UEFITool rejects the volume ("not a single Volume Top File"). The builder now keeps the whole containing file as a prefix.</li>
 <li><code>v2</code>'s inserted modules are donor TE images whose base addresses were built for the ASRock layout. UEFITool warns <code>checkTeImageBase: TE image base is neither zero, nor original, nor adjusted, nor top-swapped</code>; a real PEI dispatch may fail on that. This is the next thing to check before expecting <code>v2</code> to POST.</li>
 </ul>
+<h2 id="flash-test-1--v0-control">Flash test 1 — v0 (control)</h2>
+<p>External flashing with <code>flashrom</code> over a 1.8 V CH341A-class programmer and a SOIC-8 clip (<code>W25Q64.W</code>, 8192 kB detected). Every read and write was done with the board powered down.</p>
+<p>Sequence and result:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Probe</td>
+<td><code>W25Q64.W</code>, 8192 kB</td>
+</tr>
+<tr>
+<td>Read 1 + read 2 (pre-flash)</td>
+<td>both <code>314aafc8…</code>, byte-identical to each other</td>
+</tr>
+<tr>
+<td>Flash v0 (<code>flashrom -w</code>)</td>
+<td>erase/write 0–0x7FFFFF, built-in verify <code>VERIFIED</code></td>
+</tr>
+<tr>
+<td>Independent readback</td>
+<td><code>a6571025…</code>, byte-identical to <code>roms/m715q-8m-v0.rom</code></td>
+</tr>
+</tbody>
+</table>
+<p>The pre-flash content was the third current-state dump (<code>redump-3.bin</code>), which differs from the archived stock image only in writable stores (NVAR #1/#2, PSP NVRAM, and a 48-byte config record at <code>0x4910D8</code> in the main FV). The programmer/write/verify loop is therefore proven end to end on this unit, and the stock image lands byte-exactly.</p>
+<p>Notes for later iterations:</p>
+<ul>
+<li>Per-boot NVRAM churn means a redump hash is only reproducible while the board has not booted; read twice before flashing to confirm a stable image.</li>
+<li><code>0x4CC20</code> in NVAR #1 flapped <code>0x00</code>/<code>0x20</code> between redumps, then settled at <code>0x20</code> in two consecutive reads, confirming it is live variable data and not clip noise. All code regions (pre-NVAR, PEI tail, PXE area, main FV, free space) were byte-identical across every dump.</li>
+<li>v0 restores pre-<code>SbatLevel</code> NVRAM, so the first boot after the flash will rewrite the SB/shim variables. Readback must be compared <strong>before</strong> first power-on, never after.</li>
+</ul>
 
 </article>
 <section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
@@ -194,6 +230,7 @@
 <li class="lvl2"><a href="#v7-no-op-driver-scaffold-not-a-power-cap">v7 (no-op driver scaffold, not a power cap)</a></li>
 <li class="lvl2"><a href="#lessons">Lessons</a></li>
 <li class="lvl2"><a href="#8-mib-gen-1-builds-v1-v2">8 MiB Gen 1 builds (v1, v2)</a></li>
+<li class="lvl2"><a href="#flash-test-1--v0-control">Flash test 1 — v0 (control)</a></li>
 </ul></nav>
 </div>
 <footer class="footer">

@@ -55,7 +55,7 @@
 <article class="prose">
 <h1 id="project-status">Project status</h1>
 <p>Snapshot: 2026-12-15. This file is the single place that answers "where are we?" Update it whenever a workstream changes state.</p>
-<p><strong>One-line status:</strong> the firmware has been mapped and several transplant images have been built and statically validated, but <strong>nothing has been boot-tested yet</strong>. The Gen 1 mule has arrived and its 8 MiB image is mapped; the 65 W A8-9600 has been eliminated (no POST with verified-good RAM) and a supported 35 W CPU is needed. The power-cap work is researched and scaffolded, not enforced.</p>
+<p><strong>One-line status:</strong> the Gen 1 mule now <strong>POSTs and reaches UEFI setup</strong> with a 35 W Bristol Ridge A6-8570E, so hardware bring-up is unblocked; the 65 W A8-9600 was eliminated (never POSTs, even with verified-good RAM). The firmware has been mapped and several transplant images have been built and statically validated, but <strong>no built image has been booted yet</strong>. The power-cap work is researched and scaffolded, not enforced.</p>
 <h2 id="workstreams">Workstreams</h2>
 <table>
 <thead>
@@ -118,13 +118,13 @@
 </tr>
 <tr>
 <td>Hardware bring-up</td>
-<td><strong>Blocked</strong></td>
-<td>Gen 1 mule arrived. The board was demonstrated POSTing to the UEFI menu with a 35 W Bristol Ridge part (seller's snapshot), but the 65 W A8-9600 does not POST. Needs a supported 35 W E-series CPU. The working daily M715q is not modded</td>
+<td><strong>Unblocked</strong></td>
+<td>Gen 1 mule POSTs to UEFI setup with an A6-8570E (35 W Bristol Ridge; NumLock on, BIOS <code>M11KT53A</code>). The 65 W A8-9600 never POSTs and is eliminated. <code>8m-v0</code> is flashed and readback-verified but not yet booted. The working daily M715q is not modded</td>
 </tr>
 </tbody>
 </table>
 <h2 id="image-matrix">Image matrix</h2>
-<p>All images live in <code>roms/</code> and match <code>roms/SHA256SUMS</code> (verified with <code>sha256sum -c</code>): <code>v1</code>–<code>v7</code> are 16 MiB Gen 2, <code>8m-v1</code>/<code>8m-v2</code> are 8 MiB Gen 1. <strong>None has been booted.</strong></p>
+<p>All images live in <code>roms/</code> and match <code>roms/SHA256SUMS</code> (verified with <code>sha256sum -c</code>): <code>v1</code>–<code>v7</code> are 16 MiB Gen 2, <code>8m-v0</code>–<code>8m-v2</code> are 8 MiB Gen 1. <strong>None has been booted</strong>; <code>8m-v0</code> is flashed on the mule and readback-verified byte-for-byte.</p>
 <table>
 <thead>
 <tr>
@@ -170,6 +170,11 @@
 <td>440 DXE files vs 439; 439 shared files byte-identical to <code>v4</code>; depex and PE32 checked</td>
 </tr>
 <tr>
+<td><code>8m-v0</code></td>
+<td>Control: byte-identical to the pristine stock dump</td>
+<td>flashed externally and read back byte-identical; not yet booted</td>
+</tr>
+<tr>
 <td><code>8m-v1</code></td>
 <td>8 MiB Gen 1 deletions only: fingerprint, network boot, badging, HDD security</td>
 <td>only the DXE LZMA payload differs from the pristine dump; dropped modules absent; PSP intact</td>
@@ -184,7 +189,7 @@
 <p>Hashes are in <code>roms/SHA256SUMS</code>; per-image details and lessons are in <code>docs/transplant-log.md</code>.</p>
 <h2 id="blockers">Blockers</h2>
 <ol type="1">
-<li><strong>Mule does not POST yet.</strong> The Gen 1 8 MiB unit is here. The board was demonstrated POSTing with a 35 W Bristol Ridge part, so it is believed healthy, but the 65 W A8-9600 does not POST: no display in any tested configuration (single and dual channel, both slots, alternating DIMMs), and its pin side shows dark discoloration. The A8-9600 is eliminated; a 35 W E-series part is needed. Runtime questions (which <code>CbsSetupDxe*</code> is active, whether the NBIO/CBS page is reachable, actual wall power, whether any image POSTs) still cannot be answered until it boots.</li>
+<li><strong>Mule POSTs; no image booted yet.</strong> The Gen 1 8 MiB unit reaches UEFI setup with an A6-8570E (35 W Bristol Ridge), so board, socket, RAM and video work. The 65 W A8-9600 never POSTs (no display in any RAM configuration; discoloured pins) and is eliminated. Remaining runtime questions - which <code>CbsSetupDxe*</code> is active, whether the NBIO/CBS page is reachable, actual wall power, whether any built image POSTs - can now be answered on this unit.</li>
 <li><strong>No recovered <code>SetPptLimit</code> SMU message ID.</strong> A wrong ID can hang the SMU, so the driver stays a no-op until it is validated on hardware.</li>
 <li><strong>MSR <code>0xC0010061</code> P-state limits are read-only</strong> (error-on-write), so that ID-free fallback is dead.</li>
 <li><strong>PSP signature risk.</strong> Swapping ABL/SMU blobs (Layer B) may fail PSP verification if the Lenovo and donor OEM keys differ.</li>
@@ -192,7 +197,7 @@
 <h2 id="next-actions">Next actions</h2>
 <p>In order:</p>
 <ol type="1">
-<li>On the mule: the stock 8 MiB dump is done (six matching reads). Get it POSTing with a supported 35 W E-series CPU, then re-dump and compare.</li>
+<li>On the mule: <code>8m-v0</code> is flashed and readback-verified. Next: boot it and confirm the control POSTs, then flash and boot-test <code>8m-v1</code> (deletions).</li>
 <li>Flash a rescue-CPU-safe image (supported 35 W CPU first) to prove the image is structurally bootable, then the 3600 headless. The 8 MiB Gen 1 unit is a hardware/recovery mule, not the AGESA V9 port target (<code>docs/firmware-map-gen1.md</code>).</li>
 <li>Swap the 8 MiB SPI part for the bought 16 MiB 1.8 V <code>W25Q128FW</code> (<code>docs/firmware-map-gen1.md</code> §Fitting a 16 MiB SPI flash): program it in a socket, then test the existing 8 MiB image in the top half first.</li>
 <li>Wire the optional serial header and capture evidence; test beep/NIC/USB signals from <code>docs/hardware-bringup.md</code> §4.</li>
@@ -211,7 +216,7 @@
 </ul>
 <h2 id="what-is-proven-vs-assumed">What is proven vs assumed</h2>
 <p><strong>Proven (from the actual images):</strong> the firmware map; the absence of a CPU blacklist; the presence of cTDP/PPT/TDC/EDC CBS knobs and their form path; the SPI lock behaviour on the live unit; the structural validity and hashes of <code>v1</code>–<code>v7</code>; the <code>power-cap.sh</code> dispatch.</p>
-<p><strong>Proven on hardware:</strong> the Gen 1 board reached the UEFI menu with a 35 W Bristol Ridge CPU (seller's snapshot), so board and socket are functional with family 15h parts. The 65 W A8-9600 failed to POST with multiple known-good DIMMs across single/dual channel and both slots, and its pins are discoloured; it is not a usable CPU.</p>
+<p><strong>Proven on hardware:</strong> the Gen 1 mule reaches UEFI setup with an A6-8570E (35 W Bristol Ridge), so board, socket, RAM and video are functional with family 15h parts. The 65 W A8-9600 never POSTs with multiple known-good DIMMs across single/dual channel and both slots, and its pins are discoloured; it is not a usable CPU.</p>
 <p><strong>Assumed / unproven:</strong> that a mixed-AGESA image boots; that the donor graphics modules fix headless POST; that APCB from the ASRock donor trains memory on the M715q; that cTDP will accept a 35 W setting; that a firmware power cap is enforceable without signed SMU changes. These are exactly what the mule is for.</p>
 
 </article>
