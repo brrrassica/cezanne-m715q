@@ -436,4 +436,6 @@ complete (all 12 trailing entries, ending at the known bogus trailer), and
 its decoded volume is byte-identical to blank's.
 
 Flash: the first write attempt found no chip ("unknown SPI chip (RDID)" —
-the marginal SOIC-8 clip again). Retry after reseating: pending.
+the marginal SOIC-8 clip again). After reseating: write and built-in verify
+passed, and both independent read-backs match `9f56c83a…` byte-for-byte.
+Boot test: pending — clip off; SSD boot first, then a live USB.
