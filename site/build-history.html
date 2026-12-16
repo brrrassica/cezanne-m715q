@@ -324,6 +324,11 @@
 <p><strong>No size declaration of the compressed FVMAIN_COMPACT may change.</strong> The only safe savings are content savings inside the stock slot: blank modules in place, recompress, 0xFF-pad to the stock size.</p>
 </blockquote>
 <p>Consequence for the port build: <code>--shrink-dxe</code> is disabled in <code>tools/gen1-build.py</code> (it refuses with this evidence), and the S2 candidate is built without it — blanked network modules free ~86 KB inside the stock slot, which is the budget for any stream growth.</p>
+<h2 id="flash-test-12--s2-v9-closure-replacing-v1-no-post-at-all">Flash test 12 — S2 (V9 closure replacing V1): no POST at all</h2>
+<p><code>8m-v1net-s2</code> (<code>549fd621…</code>) — Gen 1 skeleton, V1 AGESA PEIMs (<code>AmdProcessorInitPeim</code> 400,898 B + <code>AmdInitPostPeim</code> 378 B) removed, 11 donor V9/Bristol-Ridge PEIMs inserted (<code>AmdMemCzPei</code> 299,052 B, <code>AmdSocAm4BrPei</code>, <code>AmdNbioSmuV8/9/10Pei</code>, …), PEI pad resized to 718,256 B, VTF left at its stock <code>0x7fef38</code>; DXE side recompressed into the stock slot with the four network modules blanked. Flash clean (built-in verify, both read-backs match).</p>
+<p>Boot result with the A6-8570E: <strong>no POST at all</strong> — black screen, no numlock, fans full tilt, same signature as test 11. The DXE side of this image is byte-identical to the booting <code>v1net-blank</code> and the main FV is untouched, so the PEI change alone kills the boot before any video — consistent with "memory never gets trained" (no training → no POST, full fans, nothing else).</p>
+<p>Not yet separated by this test: (a) the V9 modules crash the Gen 1 PEI dispatcher or runtime when present; (b) the V9 closure needs V9 framework/board PPIs the Gen 1 PEI lacks; (c) the V9 closure cannot train the 8570E at all (the 2400GE donor's Bristol Ridge support is unverified — the <code>Br</code> modules may be vestigial); (d) the inserted files are not dispatchable in the Gen 1 PEI (header checksum convention, DEPEX); (e) the Gen 1 APCB does not satisfy the V9 memory init (APCB format changed across AGESA generations).</p>
+<p>Discriminator build <code>8m-v1net-s2dual</code> (<code>fe991641…</code>): both stacks in one PEI FV (<code>--v9-keep-v1</code>). V1 keeps training memory exactly as stock, the V9 closure rides along. If it boots, V9 presence is harmless on the Gen 1 PEI and the failure is in the V1-removal/handoff; if it does not POST, V9 presence alone is fatal and the 8 MiB mixed-AGESA route is dead without serial visibility — the 16 MiB chip swap with a full V9 image becomes the only path.</p>
 
 </article>
 <section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
@@ -357,6 +362,7 @@
 <li class="lvl2"><a href="#flash-test-9--shrunk-declarations-accepted-boot-to-os-fails-later">Flash test 9 — shrunk declarations accepted; boot-to-OS fails later</a></li>
 <li class="lvl2"><a href="#flash-test-10--root-cause-the-ffs-file-size-must-stay-stock">Flash test 10 — root cause: the FFS file size must stay stock</a></li>
 <li class="lvl2"><a href="#flash-test-11--stock-file-size--shrunk-section-no-post-at-all">Flash test 11 — stock file size + shrunk section: no POST at all</a></li>
+<li class="lvl2"><a href="#flash-test-12--s2-v9-closure-replacing-v1-no-post-at-all">Flash test 12 — S2 (V9 closure replacing V1): no POST at all</a></li>
 </ul></nav>
 </div>
 <footer class="footer">

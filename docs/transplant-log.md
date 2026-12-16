@@ -476,3 +476,38 @@ Consequence for the port build: `--shrink-dxe` is disabled in
 `tools/gen1-build.py` (it refuses with this evidence), and the S2
 candidate is built without it — blanked network modules free ~86 KB inside
 the stock slot, which is the budget for any stream growth.
+
+## Flash test 12 — S2 (V9 closure replacing V1): no POST at all
+
+`8m-v1net-s2` (`549fd621…`) — Gen 1 skeleton, V1 AGESA PEIMs
+(`AmdProcessorInitPeim` 400,898 B + `AmdInitPostPeim` 378 B) removed, 11
+donor V9/Bristol-Ridge PEIMs inserted (`AmdMemCzPei` 299,052 B,
+`AmdSocAm4BrPei`, `AmdNbioSmuV8/9/10Pei`, …), PEI pad resized to 718,256 B,
+VTF left at its stock `0x7fef38`; DXE side recompressed into the stock slot
+with the four network modules blanked. Flash clean (built-in verify, both
+read-backs match).
+
+Boot result with the A6-8570E: **no POST at all** — black screen, no
+numlock, fans full tilt, same signature as test 11. The DXE side of this
+image is byte-identical to the booting `v1net-blank` and the main FV is
+untouched, so the PEI change alone kills the boot before any video —
+consistent with "memory never gets trained" (no training → no POST, full
+fans, nothing else).
+
+Not yet separated by this test:
+(a) the V9 modules crash the Gen 1 PEI dispatcher or runtime when present;
+(b) the V9 closure needs V9 framework/board PPIs the Gen 1 PEI lacks;
+(c) the V9 closure cannot train the 8570E at all (the 2400GE donor's
+Bristol Ridge support is unverified — the `Br` modules may be vestigial);
+(d) the inserted files are not dispatchable in the Gen 1 PEI (header
+checksum convention, DEPEX);
+(e) the Gen 1 APCB does not satisfy the V9 memory init (APCB format
+changed across AGESA generations).
+
+Discriminator build `8m-v1net-s2dual` (`fe991641…`): both stacks in one
+PEI FV (`--v9-keep-v1`). V1 keeps training memory exactly as stock, the V9
+closure rides along. If it boots, V9 presence is harmless on the Gen 1
+PEI and the failure is in the V1-removal/handoff; if it does not POST,
+V9 presence alone is fatal and the 8 MiB mixed-AGESA route is dead without
+serial visibility — the 16 MiB chip swap with a full V9 image becomes the
+only path.

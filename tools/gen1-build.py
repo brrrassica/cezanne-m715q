@@ -10,6 +10,9 @@ Steps:
      With --v9-insert, remove AGESA V1 PEI modules, insert the donor's
      Matisse/Cezanne PEI closure, and shrink the trailing AP-data pad so
      the Volume Top File stays at its absolute address.
+     --v9-keep-v1 keeps the V1 AGESA PEIMs alongside the insert (both
+     stacks in one PEI FV; the discriminator build for a mixed-AGESA
+     no-POST).
      Without it, dropped files become same-size FFS pad files (no layout
      change at all).
   2. Nested DXE FV (LZMA inside the main FV): drop matching modules,
@@ -208,7 +211,8 @@ def build_pei(rom, base, length, drops, names, donor, log_lines):
         nm = ffs_name(e["guid"], names)
         if is_pad(e["guid"]):
             continue  # pads are rebuilt from scratch
-        if any(r.search(nm) for r in drops) or (donor and V1_AGESA_PEI.search(nm)):
+        if any(r.search(nm) for r in drops) \
+                or (donor and not KEEP_V1_AGESA and V1_AGESA_PEI.search(nm)):
             log_lines.append(f"PEI drop {nm or str(uuid.UUID(bytes_le=e['guid']))} "
                              f"({e['size']} B)")
             continue
@@ -359,6 +363,7 @@ def fix_apriori(blob, dropped, log_lines):
 KEEP_APRIORI = False
 BLANK_DXE = False  # replace DXE drops with same-size pad files (no layout shift)
 SHRINK_DXE = False  # unused; --shrink-dxe refuses at the CLI (tests 9-11)
+KEEP_V1_AGESA = False  # --v9-keep-v1: keep the V1 AGESA PEIMs alongside the V9 insert
 
 
 def patch_dxe(rom, names, drops, log_lines):
@@ -446,7 +451,7 @@ def patch_dxe(rom, names, drops, log_lines):
 
 
 def main():
-    global VERBOSE, KEEP_APRIORI, BLANK_DXE
+    global VERBOSE, KEEP_APRIORI, BLANK_DXE, KEEP_V1_AGESA
     args = sys.argv[1:]
     drops = []
     donor = tree = None
@@ -470,6 +475,9 @@ def main():
         elif a == "--dxe-blank":
             BLANK_DXE = True
             i += 1
+        elif a == "--v9-keep-v1":
+            KEEP_V1_AGESA = True
+            i += 1
         elif a == "--shrink-dxe":
             print("--shrink-dxe is disabled: disproven by transplant-log "
                   "flash tests 9-11.\n"
@@ -486,7 +494,6 @@ def main():
                   "nothing needs to shrink.",
                   file=sys.stderr)
             return 2
-            i += 1
         elif a in ("-v", "--verbose"):
             verbose = True
             i += 1
