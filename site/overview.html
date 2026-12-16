@@ -56,7 +56,7 @@
 <h1 id="project-cezanne-m715q--am4-cpu-support-for-lenovo-thinkcentre-m715q">Project Cezanne-M715q — AM4 CPU support for Lenovo ThinkCentre M715q</h1>
 <p>Firmware porting project: enable <strong>Ryzen 3000-series (Matisse, e.g. 3600)</strong> and <strong>Ryzen 5000G-series APUs (Cezanne, e.g. 5600G)</strong> on the Lenovo ThinkCentre M715q (1L mini PC, AMD AM4 socket, Promontory B350-class chipset, AMI Aptio UEFI, 16 MB SPI flash).</p>
 <blockquote>
-<p><strong>Status: research and static-validation phase.</strong> Several transplant images have been built but nothing is boot-tested or flashed on the target yet. This repo documents the plan, the tooling, and the porting work itself; see <code>docs/status.md</code> for the current state and <code>docs/README.md</code> for the documentation index.</p>
+<p><strong>Status: first modded 8 MiB image boots (2026-12-17).</strong> On the Gen 1 mule (8 MB SPI, A6-8570E), the stock control, a recompressed-DXE probe and <code>8m-v1net-blank</code> — four network DXE modules blanked in place — all reach UEFI setup. Every image that <em>moves</em> a surviving DXE module hangs, so the proven recipe is: blank modules in place, then <code>--shrink-dxe</code> (86 KB freed so far). The Gen 2 16 MB transplant images remain unbooted. See <code>docs/status.md</code> for the current state, <code>docs/transplant-log.md</code> for the flash-test log, and <code>docs/README.md</code> for the documentation index.</p>
 <p>The same notes are published as a static site: <code>site/</code> is generated from this file and <code>docs/</code> by <code>tools/build-site.py</code>, and <code>.github/workflows/pages.yml</code> deploys it with GitHub Pages.</p>
 </blockquote>
 <hr />
@@ -112,9 +112,9 @@
 <h2 id="hardware-notes-m715q">Hardware notes (M715q)</h2>
 <ul>
 <li><strong>Board</strong>: Lenovo <code>3130</code>, SDK0J40697, M715q gen 1. Same PCB was sold with Bristol Ridge A10 CPUs and with Ryzen PRO 2400GE — identical hardware, only the bundled CPU and shipped BIOS version differ. Cheap A10-bundled units are fine as donor mules.</li>
-<li><strong>SPI flash</strong>: 16 MB SOIC8 (confirmed by DMI on a real unit). Pin-compatible 32 MB (e.g. W25Q256) is a last-resort upgrade path; 16 MB suffices for ComboAM4v2 images (the ASRock donor ROM is 16 MB).</li>
+<li><strong>SPI flash</strong>: 8 MB SOIC8 on Gen 1 units (<code>W25Q64FW</code>, 1.8 V — see <code>docs/firmware-map-gen1.md</code>), 16 MB on the Gen 2 donor. Pin-compatible larger parts are an upgrade path; 16 MB suffices for ComboAM4v2 images (the ASRock donor ROM is 16 MB).</li>
 <li><strong>No PCIe slot</strong> (M.2 only) — a PCIe POST-code card will NOT work.</li>
-<li><strong>Debug options, best to worst</strong>: internal speaker header (beep codes), unpopulated serial header (check the board for it), NIC link LED, USB enumeration, and auto-SSH into a known-bootable OS.</li>
+<li><strong>Debug options, best to worst</strong>: internal speaker header (beep codes), serial header (Gen 1 boards have a <code>COM1</code> header, but the tested M11KT53A BIOS exposes no COM setup menus — see <code>docs/superio.md</code>), NIC link LED, USB enumeration, and auto-SSH into a known-bootable OS.</li>
 <li><strong>Recovery path</strong>: SOIC8 clip + programmer (CH341A works; a Pi/Pico with flashrom is more reliable). Best practice: desolder and socket the chip, keep a pristine verified dump. With a good dump, software bricks are always recoverable.</li>
 <li>Lenovo's capsule signing only gates Lenovo's own update tool — it does not protect SPI writes; raw images are flashed via flashrom/FPT/AfuEfix instead.</li>
 <li><strong>IMPORTANT — in-OS SPI access is locked.</strong> Lenovo's BIOS runs AGESA's <code>AmdSpiRomProtect</code>, which clears two clear-once bits in the FCH SPI controller (<code>SPI_Cntrl0 = 0x4f0c2105</code> → <code>SpiAccessMacRomEn=0</code>, <code>SpiHostAccessRomEn=0</code>) on every boot. Confirmed on Promontory rev 0x61: flashrom cannot read or write the chip from the running OS, and no flashrom version fixes it (it is a hardware lock re-armed by signed PSP/ABL code at every reset). Consequences:
@@ -156,7 +156,7 @@
 </tr>
 </tbody>
 </table>
-<p>Both take the same ported firmware. There is <strong>no</strong> Zen 2 M715q — the M75q Gen 2 (Zen 2/4750G-class) is a different machine; don't confuse the two in marketplace listings. A Gen 1 unit without a supported CPU cannot boot or self-update: its factory BIOS predates Ryzen support, so a first flash with a Ryzen-capable BIOS must be done via clip, or use a cheap rescue CPU supported by both BIOS generations: a <strong>Bristol Ridge A-series</strong> (e.g. A8-9600, the native Gen 1 family - still present in M1XKT41A) or an <strong>Athlon 200GE</strong>.</p>
+<p>Both take the same ported firmware. There is <strong>no</strong> Zen 2 M715q — the M75q Gen 2 (Zen 2/4750G-class) is a different machine; don't confuse the two in marketplace listings. A Gen 1 unit without a supported CPU cannot boot or self-update: its factory BIOS predates Ryzen support, so a first flash with a Ryzen-capable BIOS must be done via clip, or use a cheap rescue CPU supported by both BIOS generations: a <strong>Bristol Ridge A-series</strong> (e.g. A8-9600, the native Gen 1 family - still present in M1XKT41A) or an <strong>Athlon 200GE</strong>. (On our mule, the A8-9600 sample never POSTed in any RAM configuration; the A6-8570E works - see <code>docs/status.md</code>.)</p>
 <h2 id="plan">Plan</h2>
 <ol type="1">
 <li><strong>Phase 0 — test mule.</strong> Buy/prepare a barebone M715q, boot it stock with any CPU (a Bristol Ridge A-series such as the A8-9600, or an Athlon 200GE, is the universal rescue/bring-up CPU for both BIOS generations), update to the latest Lenovo BIOS, dump its SPI chip <strong>via the SOIC clip</strong> twice (in-OS reading is locked — see below) and verify hashes. That dump (not another unit's) is the base for all mods.</li>
@@ -173,7 +173,7 @@
 <li><code>tools/</code> — extraction/graft/diff/validation scripts (see <code>docs/tools.md</code>)</li>
 <li><code>docs/</code> — how-to documentation for future users (index: <code>docs/README.md</code>; current state: <code>docs/status.md</code>)</li>
 <li><code>roms/</code> — built transplant images and their <code>SHA256SUMS</code></li>
-<li><code>drivers/</code> — the fail-safe <code>smu-power-cap</code> DXE driver scaffold</li>
+<li><code>drivers/</code> — DXE driver sources: the fail-safe <code>smu-power-cap</code> scaffold and the <code>serial-breadcrumb</code> debug driver (see <code>docs/tools.md</code>)</li>
 <li>Private notes (local, gitignored) contain machine-specific details, SSH addresses, and personal findings.</li>
 </ul>
 <h2 id="references">References</h2>

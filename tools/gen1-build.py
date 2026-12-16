@@ -309,6 +309,58 @@ def build_pei(rom, base, length, drops, names, donor, log_lines):
     return out
 
 
+APRIORI_GUIDS = {
+    # DXE APRIORI file in the LZMA DXE volume; its raw section lists, in
+    # dispatch order, the files the dispatcher must start in a fixed order.
+    uuid.UUID("fc510ee7-ffdc-11d4-bd41-0080c73c8881").bytes_le,
+}
+
+
+def fix_apriori(blob, dropped, log_lines):
+    """Remove dangling GUIDs from a DXE APRIORI file; fix sizes/checksums."""
+    hdr = bytearray(blob[:24])
+    body = blob[24:]
+    out = bytearray()
+    p = 0
+    changed = 0
+    while p + 4 <= len(body):
+        ssz = ffsr.u24(body, p)
+        if ssz < 4 or p + ssz > len(body):
+            return blob, 0
+        sec = bytearray(body[p:p + ssz])
+        if sec[3] == 0x19:  # EFI_SECTION_RAW
+            payload = bytes(sec[4:])
+            if len(payload) % 16 == 0:
+                keep = [payload[i:i + 16] for i in range(0, len(payload), 16)
+                        if payload[i:i + 16] not in dropped]
+                if len(keep) != len(payload) // 16:
+                    changed += len(payload) // 16 - len(keep)
+                    payload = b"".join(keep)
+                    sec = bytearray(4) + bytearray(payload)
+                    sec[0:3] = len(sec).to_bytes(3, "little")
+                    sec[3] = 0x19
+        out += sec
+        p += ssz
+    if not changed:
+        return blob, 0
+    # Keep the file's original length so no other file in the volume moves
+    # because of the shortened apriori list; the extra bytes are section
+    # padding (0xFF), which the dispatcher stops on.
+    if len(out) < len(body):
+        out += b"\xff" * (len(body) - len(out))
+    hdr[0x14:0x17] = (24 + len(out)).to_bytes(3, "little")
+    hdr[0x10] = 0
+    hdr[0x10] = (0xA2 - sum(hdr)) & 0xFF
+    log_lines.append(f"DXE apriori: removed {changed} dangling GUID entr"
+                     f"{'y' if changed == 1 else 'ies'}")
+    return bytes(hdr) + bytes(out), changed
+
+
+KEEP_APRIORI = False
+BLANK_DXE = False  # replace DXE drops with same-size pad files (no layout shift)
+SHRINK_DXE = False  # let the recompressed DXE section shrink to its real size
+
+
 def patch_dxe(rom, names, drops, log_lines):
     """Drop modules from the nested LZMA DXE volume, repack, recompress."""
     # Find the LZMA section whose payload is the big DXE FV.
@@ -343,15 +395,36 @@ def patch_dxe(rom, names, drops, log_lines):
     header = bytes(data[fv_base:fv_base + hdr_len])
     ents = entry_list(data, fv_base)
     keep = []
+    dropped = set()
+    vol_end = fv_base + fv_len
     for e in ents:
         nm = ffs_name(e["guid"], names)
         if is_pad(e["guid"]):
+            if e["off"] + e["size"] >= vol_end:
+                continue  # trailing free space, refilled with 0xFF below
+            # Keep in-volume pad files verbatim: the leading "Padding file"
+            # carries data after its header, so it is not plain filler.
+            e["data"] = bytes(data[e["off"]:e["off"] + e["size"]])
+            keep.append(e)
             continue
         if any(r.search(nm) for r in drops):
+            if BLANK_DXE:
+                # Blank the module in place: same size, same offset, so no
+                # file after it moves. Separates "module absent" from
+                # "repack shifted offsets".
+                e["data"] = pad_file(e["size"])
+                keep.append(e)
+                log_lines.append(f"DXE blank {nm} ({e['size']} B)")
+                continue
             log_lines.append(f"DXE drop {nm} ({e['size']} B)")
+            dropped.add(e["guid"])
             continue
         e["data"] = bytes(data[e["off"]:e["off"] + e["size"]])
         keep.append(e)
+    if dropped and not KEEP_APRIORI:
+        for e in keep:
+            if e["guid"] in APRIORI_GUIDS:
+                e["data"], _ = fix_apriori(e["data"], dropped, log_lines)
     new_fv = bytearray(header)
     for e in keep:
         blob = e["data"]
@@ -369,11 +442,27 @@ def patch_dxe(rom, names, drops, log_lines):
     log_lines.append(f"DXE: {len(ents)} entries -> {len(keep)}, "
                      f"{len(body):,} B slot, recompressed {len(new_body):,} B "
                      f"(decoded {len(new_data):,} B)")
+    if SHRINK_DXE:
+        raw = ffsr._lzma_compress(new_data, filt, None)
+        if raw is None or len(raw) >= ssz:
+            log_lines.append("DXE shrink: recompressed stream does not fit, "
+                             "keeping padded slot")
+            return out
+        new_sec_size = 0x18 + len(raw)
+        file_off = p - 0x18
+        fhdr = bytearray(out[file_off:file_off + 0x18])
+        fhdr[0x14:0x17] = (0x18 + new_sec_size).to_bytes(3, "little")
+        out[file_off:file_off + 0x18] = ffsr.recompute_checksums(bytes(fhdr), 0x18)
+        out[p:p + 3] = new_sec_size.to_bytes(3, "little")
+        out[p + 0x18:p + 0x18 + len(raw)] = raw
+        out[p + 0x18 + len(raw):p + ssz] = b"\xff" * (ssz - 0x18 - len(raw))
+        log_lines.append(f"DXE shrink: section {ssz:,} -> {new_sec_size:,} B "
+                         f"({ssz - new_sec_size:,} B freed, tail now 0xFF)")
     return out
 
 
 def main():
-    global VERBOSE
+    global VERBOSE, KEEP_APRIORI, BLANK_DXE, SHRINK_DXE
     args = sys.argv[1:]
     drops = []
     donor = tree = None
@@ -391,6 +480,15 @@ def main():
         elif a == "--tree":
             tree = args[i + 1]
             i += 2
+        elif a == "--keep-apriori":
+            KEEP_APRIORI = True
+            i += 1
+        elif a == "--dxe-blank":
+            BLANK_DXE = True
+            i += 1
+        elif a == "--shrink-dxe":
+            SHRINK_DXE = True
+            i += 1
         elif a in ("-v", "--verbose"):
             verbose = True
             i += 1

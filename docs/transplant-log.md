@@ -236,6 +236,147 @@ byte. `v1` is the deletions-only image: fingerprint, network-boot, OEM badging
 and HDD-security DXE modules replaced with pads, DXE LZMA payload repacked,
 every PEI offset preserved.
 
+Two further scratch builds from this era are superseded and are **not** kept
+in the repo: `v1c` (`ef511b53…`, network-stack-only drops with the pad-file
+bug still present, write aborted) and `v1a` (`0f032542…`, recipe not
+recorded). Both are reproducible or irrelevant given the tests below; the
+result matrix starts at `v1`.
+
 Next: boot `v1`. A clean POST keeps the deletions; a failure tells us the DXE
 repack (not the CPU/AGESA path) is the problem, and v0 is one 2.5-minute flash
 away.
+
+## Flash test 3 — v1 fails, and why
+
+**`v1` does not POST.** Power-on gives a beep pattern (heard as eight beeps,
+reported as 3 long + 1 short ×2), fans at full speed, no display. A read-back
+taken before any recovery is byte-identical to the flashed file, so the failure
+writes nothing to NVRAM or the PSP: the board dies very early in DXE dispatch.
+
+Static analysis of the `v1` DXE volume first ruled out corruption: the volume
+re-parses, the FV header checksums hold, free space is well-formed `0xFF`, and
+all 333 surviving files are byte-identical to their stock copies. The build was
+also reproduced bit-for-bit from the documented drop list, so the recipe is
+deterministic. Two real defects were found:
+
+- The DXE apriori file `fc510ee7-ffdc-11d4-bd41-0080c73c8881` still listed the
+  deleted `LEMHddSecurityEndProtocolHook` (a dangling dispatch entry).
+- `patch_dxe()` discarded the DXE volume's leading 44-byte "Padding file".
+
+**The repack path itself is fine.** `m715q-8m-probe1.rom` (`08e94327…`) changes
+no code at all: the decoded DXE volume is bit-identical to stock, only the LZMA
+stream bytes differ, plus an 11-byte marker in unused flash at `0x500000`. It
+boots. So the firmware accepts a recompressed DXE payload and does not
+authenticate the raw image; the failure had to come from the edits.
+
+## Flash test 4 — apriori fix alone does not help
+
+`v1b` (`92d721f8…`) is `v1` with the dangling apriori GUID removed and the
+file's header checksum fixed. Same beep pattern, no display. A dangling
+apriori entry is a defect worth fixing, but it is not the abort.
+
+## Flash test 5 — the 44-byte pad file is load-bearing
+
+Every rebuilt image so far had one difference in common beyond the dropped
+modules: `patch_dxe()` skipped all in-volume pad files, including the 44-byte
+file at FV offset `0x48`. It is not filler — after a 16-byte all-`FF` GUID it
+carries a GUID and a size record:
+
+```
+0x48: 16x FF | f4aaf000 2c00 00f8 | 67f3605c-05a5-9a41-859e-2a4ff6ca6fe5 | 14 00 00 00
+```
+
+`probe1` booted precisely because it never went through the repacker and kept
+this file. It is the same class of bug the PEI path already documents: the FV
+extended header lives inside AMI's first pad file, so that pad must be
+preserved verbatim.
+
+`patch_dxe()` now keeps every in-volume pad file byte-for-byte and only
+refills the trailing free space. It also keeps the apriori file at its original
+316-byte size (the shortened section is followed by `0xFF` padding), so no file
+after it moves because of the GUID removal.
+
+`v1p` (`98c8958f…`): 14 modules dropped, apriori cleaned, pad preserved. The
+44-byte pad is byte-identical, the apriori sits at `0x78` with 17 entries, and
+the first deletion is at its exact stock offset.
+
+**`v1p` no longer beeps**, so the pad file was the cause of the DXE abort. It
+still does not boot: no display, Num Lock unlit, fans at full speed, and no
+ping or SSH answer after five minutes. That is a hang at the end of DXE / entry
+to BDS rather than a DXE dispatch abort — video and keyboard are initialised
+only after the dispatcher completes.
+
+## Flash test 6 — the pad fix is not the whole story
+
+`v1q` (`6f484071…`) drops the same 14 modules as `v1p` except it keeps
+`LEMHddSecurityEndProtocolHook`, so the apriori file no longer references any
+dropped module. Identical result: no beeps, no display, Num Lock unlit, fans
+full, no network. The dangling apriori entry was never the abort cause, and the
+silent hang is not that hook.
+
+`v1nobadge` (`c4725843…`, 11 drops) keeps both the hook and the `OemBadging`
+pair and still hangs, clearing the badging pair. `v1nf` (`99f2fb9d…`, 9 drops)
+additionally keeps `HddSecurity`/`SmmHddSecurity` and still hangs, clearing that
+pair too. `v1nobadge` rebuilt with `--keep-apriori` produced a byte-identical
+image (`c4725843…`), confirming the apriori file was already untouched in that
+build.
+
+## Flash test 7 — network-only deletion still hangs
+
+`v1net` (`6c4a926b…`) is the minimal change: it drops only `TcpDxe`,
+`UefiPxeBcDxe`, `Ip4Dxe`, `Ip6Dxe`, and keeps every fingerprint driver,
+`HddSecurity`/`SmmHddSecurity`, `OemBadging` and the hook. The DXE volume has
+344 entries (down from 348), the 44-byte pad is byte-identical, every surviving
+file is byte-identical to stock, and the first offset shift is at `TcpDxe`'s
+own slot (`0x3a89a0`) — nothing moves before the first deletion.
+
+Write and both independent read-backs matched `6c4a926b…`. Boot result: the
+same silent hang. So removing the network stack alone is sufficient to stall
+the firmware after the dispatcher, with no beep.
+
+The mirror image, `v1finger` (`8c212ae8…`), drops only the five fingerprint
+modules and keeps the network set; the result is recorded in the next test.
+
+## Programmer reliability note
+
+Late in this round the programmer produced one write that left a single
+256-byte page (`0x204900`) erased but unprogrammed, and the next attempt failed
+in erase at `0x2B0000` (`Expected=0xff, Found=0x00`). Repeat reads of the same
+chip differed by isolated single bytes (`0x74003`, `0x67B15`, `0x68007`,
+`0x186141`). That is marginal SOIC-clip contact, not a bad image: a full
+`flashrom -E` then succeeded, and recovery is always one rewrite of
+`m715q-8m-v0.rom` away. Treat any `VERIFIED` result as provisional until two
+independent read-backs agree with the file.
+
+## Flash test 8 — pad-substitution boots: the hang was offset shift
+
+Two false alarms first. v0 was reflashed and verified (`a6571025…`, two
+read-backs) but "did not boot" — cause was the SOIC clip still attached: the
+board does not POST while the clip or programmer is on the chip. Rule:
+flash, then remove clip and programmer before power-on. All earlier hang
+results stand (those boots had the clip off).
+
+`v1net-blank` (`4308cd60…`) = `v1net`'s four network modules (`TcpDxe`,
+`UefiPxeBcDxe`, `Ip4Dxe`, `Ip6Dxe`) replaced with same-size FFS pad files:
+348 entries, every offset identical to v0, decoded DXE volume unchanged in
+size (`0x8fc010`), leading 44-byte pad intact. Write + two read-backs
+matched. **Boot result: it boots.** First v1-family image with modified DXE
+content that POSTs.
+
+This decides the open question from tests 6-7: module absence is harmless;
+the silent hang in every real-deletion image was the offset shift (files
+after the deleted region move, including the VBIOS/GOP file). The deletion
+strategy survives: deletions must preserve the layout of everything else.
+
+### Shrinking is now the savings mechanism
+
+`--shrink-dxe` (new) stops padding the recompressed DXE body back to the
+stock slot and instead declares the real compressed size (FFS file header +
+GUID section header sizes patched, tail 0xFF). `v1net-shrunk`
+(`09a3fee3…`): section 2,836,319 -> 2,750,254 B (**86,065 B freed**) with the
+same four modules blanked. Byte-diff vs `v1net-blank`: 5 bytes (the two size
+fields); the "freed" tail was already 0xFF. Because blanked modules are
+0xFF-filled pads, they contribute almost nothing to the LZMA stream — so
+blank+shrink saves essentially what real deletion would, without moving a
+single file. Pending: one flash cycle to confirm the firmware accepts the
+shrunk size declarations; expected risk near zero.

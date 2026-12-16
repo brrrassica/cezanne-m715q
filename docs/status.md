@@ -1,14 +1,18 @@
 # Project status
 
-Snapshot: 2026-12-15. This file is the single place that answers "where are
+Snapshot: 2026-12-17. This file is the single place that answers "where are
 we?" Update it whenever a workstream changes state.
 
-**One-line status:** the Gen 1 mule **POSTs and reaches UEFI setup** with a
-35 W Bristol Ridge A6-8570E, and the control image `8m-v0` **boots**, so the
-external flash/verify/recovery loop is proven on hardware. The deletions-only
-`8m-v1` is flashed and readback-verified, awaiting its boot test. The 65 W
-A8-9600 was eliminated (never POSTs, even with verified-good RAM). The
-power-cap work is researched and scaffolded, not enforced.
+**One-line status:** the first modified-content 8 MiB image **boots**:
+`8m-v1net-blank` (`4308cd60…`, four network DXE modules blanked in place)
+reaches UEFI setup. The root cause of every earlier silent hang is
+identified: it is the offset shift from real deletions, not module absence.
+The port recipe is therefore **blank modules in place (never move a
+survivor) + `--shrink-dxe`**, which frees comparable ROM space while moving
+nothing. Serial console is shelved (the mule BIOS exposes no COM menus),
+and the board does not POST while the SOIC clip/programmer is attached.
+The 65 W A8-9600 stays eliminated. The power-cap work is researched and
+scaffolded, not enforced.
 
 ## Workstreams
 
@@ -16,22 +20,23 @@ power-cap work is researched and scaffolded, not enforced.
 | --- | --- | --- |
 | Firmware archaeology / map | **Done** | `docs/firmware-map.md` (16 MiB Gen 2) and `docs/firmware-map-gen1.md` (8 MiB Gen 1): layouts, PSP directories, microcode, key modules, space use |
 | CPU-support gating analysis | **Done** | `docs/modding-plan.md` §4: no Lenovo CPU blacklist; the gate is AGESA + microcode + PSP |
-| Headless-POST analysis | **In progress** | Halt points located by inspection; the actual hang is an unproven hypothesis until the mule with serial/beeps |
+| Headless-POST analysis | **Root cause found** | All real-deletion images hang at end of DXE / BDS entry; test 8 proved the hang is the offset shift itself, not module absence (`docs/transplant-log.md` test 8) |
 | AGESA transplant (Layer A) | **Built, unverified** | `v1`–`v3`; full rebuild in `v3` (`docs/transplant-log.md`) |
 | `$BL2` microcode/APCB | **Built, unverified** | `v4`–`v6`; pspTool-valid checksums, microcode matches the donor |
 | SPI-lock removal | **Not started in images** | Plan and GUIDs in `docs/hardware-bringup.md` §3b; no built image strips it yet |
 | Power cap — firmware | **Researched, not enforced** | `docs/power-limit.md`, `docs/ctdp.md`, `docs/eco-mode.md`; driver scaffold in `v7` is a no-op |
 | Power cap — runtime | **Done and tested** | `tools/power-cap.sh` + `tools/tests/test-power-cap.sh` (4/4 pass) |
 | Subsystem mapping (power, SIO, memory) | **Gen-2 done; Gen-1 blocked** | `docs/power-delivery.md`, `docs/superio.md`, `docs/memory-training.md`; comparison tools ready, need the mule image |
-| 8 MiB size-optimisation plan | **v0 boots; v1 flashed** | `docs/8mb-port-plan.md`; `roms/m715q-8m-v0.rom` (control) boots, `-v1.rom` (deletions) flashed and readback-verified, `-v2.rom` (V9 PEI closure) built but not flashed. All built with `tools/gen1-build.py` |
-| Hardware bring-up | **Proven loop** | Gen 1 mule POSTs to UEFI setup with an A6-8570E (35 W Bristol Ridge; NumLock on, BIOS `M11KT53A`) and boots the `8m-v0` control image. The 65 W A8-9600 never POSTs and is eliminated. Working daily M715q is not modded |
+| 8 MiB size-optimisation plan | **v0 + v1net-blank boot; recipe proven** | `docs/8mb-port-plan.md`; control `8m-v0` and pad-substitution `8m-v1net-blank` boot; all real-deletion images hang (offset shift); `--dxe-blank` + `--shrink-dxe` in `tools/gen1-build.py` frees equivalent space with zero layout risk; `8m-v2` (V9 PEI closure) still unflashed |
+| Hardware bring-up | **Proven loop** | Gen 1 mule POSTs to UEFI setup with an A6-8570E (35 W Bristol Ridge; BIOS `M11KT53A`) and boots `8m-v0` and `8m-v1net-blank`. Rule: the board does not POST while the SOIC clip/programmer is attached — flash, then remove before power-on. Serial console shelved: this BIOS has no COM menus. The 65 W A8-9600 never POSTs and is eliminated. Working daily M715q is not modded |
 
 ## Image matrix
 
 All images live in `roms/` and match `roms/SHA256SUMS` (verified with
-`sha256sum -c`): `v1`–`v7` are 16 MiB Gen 2, `8m-v0`–`8m-v2` are 8 MiB
-Gen 1. `8m-v0` boots on the mule; `8m-v1` is flashed and readback-verified;
-the 16 MiB `v1`–`v7` remain unbooted.
+`sha256sum -c`): `v1`–`v7` are 16 MiB Gen 2, the `8m-*` images are 8 MiB
+Gen 1. `8m-v0`, `8m-probe1` and `8m-v1net-blank` boot on the mule; every
+image that moves a surviving DXE file hangs; the 16 MiB `v1`–`v7` remain
+unbooted.
 
 | Image | What it changes | Static verification |
 | --- | --- | --- |
@@ -43,23 +48,33 @@ the 16 MiB `v1`–`v7` remain unbooted.
 | `v6` | `v4` + donor `APCB` and `APCB_COPY` | pspTool valid; APCB topology is a guess |
 | `v7` | `v4` + no-op `smu-power-cap` DXE driver | 440 DXE files vs 439; 439 shared files byte-identical to `v4`; depex and PE32 checked |
 | `8m-v0` | Control: byte-identical to the pristine stock dump | flashed externally, read back byte-identical, **boots to UEFI setup** |
-| `8m-v1` | 8 MiB Gen 1 deletions only: fingerprint, network boot, badging, HDD security | only the DXE LZMA payload differs from the pristine dump; dropped modules absent; PSP intact; flashed and read back byte-identical, boot test pending |
-| `8m-v2` | `8m-v1` + AGESA V9 PEI closure (`AmdProcessorInitPeim`/`AmdInitPostPeim` out, Czn/Mts/Zen3 PEI in) | PEI volume re-parses, no duplicate GUIDs, DXE payload identical to `8m-v1` |
+| `8m-v1` | 8 MiB Gen 1 deletions only: fingerprint, network boot, badging, HDD security | only the DXE LZMA payload differs from the pristine dump; dropped modules absent; PSP intact; flashed and read back byte-identical; **beep abort, no POST** — the dropped 44-byte pad file (test 3) |
+| `8m-v2` | `8m-v1` + AGESA V9 PEI closure (`AmdProcessorInitPeim`/`AmdInitPostPeim` out, Czn/Mts/Zen3 PEI in) | PEI volume re-parses, no duplicate GUIDs, DXE payload identical to `8m-v1`; never flashed |
+| `8m-probe1` | No code change: DXE LZMA recompressed with the decoded payload bit-identical, plus an 11-byte marker in unused flash | **boots** — the firmware accepts a recompressed DXE payload and does not authenticate the raw image |
+| `8m-v1b` | `8m-v1` with the dangling apriori GUID removed | same beep abort — the dangling entry is not the cause |
+| `8m-v1p` | 14 drops with the 44-byte pad preserved, apriori cleaned | no beeps but **silent hang** at end of DXE / BDS entry |
+| `8m-v1q/nobadge/nf/net/finger` | deletion variants isolating which module group hangs | all **silent hang**; each shifts DXE offsets after its first deletion |
+| `8m-v1net-blank` | the four network modules replaced by same-size pad files; every offset identical to `8m-v0` | **boots** — module absence is harmless; the hang was the offset shift (test 8) |
+| `8m-v1net-shrunk` | `8m-v1net-blank` + `--shrink-dxe`: DXE section 2,836,319 → 2,750,254 B (86,065 B freed) | byte-diff vs `8m-v1net-blank` is 5 header bytes; flashed and read back byte-identical, boot test pending |
+| `8m-v1net-bc` | `8m-v1net-blank` + serial/POST-code breadcrumb driver injected (pad-split, no layout shift) | structural verification only; unflashed until serial works |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 `docs/transplant-log.md`.
 
 ## Blockers
 
-1. **Built image boots; no modded image booted yet.** The Gen 1 8 MiB unit
-   reaches UEFI setup with an A6-8570E (35 W Bristol Ridge) and boots the
-   byte-identical `8m-v0` control, so board, socket, RAM, video and the
-   flash/recovery loop work. `8m-v1` is flashed and awaiting its boot test;
-   `8m-v2` has never been flashed. The 65 W A8-9600 never POSTs (no display
-   in any RAM configuration; discoloured pins) and is eliminated. Remaining
-   runtime questions - which `CbsSetupDxe*` is active, whether the NBIO/CBS
-   page is reachable, actual wall power, whether a modded image POSTs - can
-   now be answered on this unit.
+1. **A modded-content image boots; the shrunk variant is in flight.** The
+   Gen 1 8 MiB unit reaches UEFI setup with an A6-8570E (35 W Bristol
+   Ridge) and boots `8m-v0`, `8m-probe1` and `8m-v1net-blank`, so board,
+   socket, RAM, video and the flash/recovery loop work, and blanking DXE
+   modules in place is safe. `8m-v1net-shrunk` — the same image with the
+   DXE section declared 86 KB smaller — is flashed and awaiting its boot
+   test to validate the shrunk size declarations the port build depends
+   on. The 65 W A8-9600
+   never POSTs (no display in any RAM configuration; discoloured pins) and
+   stays eliminated. Remaining runtime questions — which `CbsSetupDxe*` is
+   active, whether the NBIO/CBS page is reachable, actual wall power, and
+   whether the S2 port candidate POSTs — can be answered on this unit.
 2. **No recovered `SetPptLimit` SMU message ID.** A wrong ID can hang the
    SMU, so the driver stays a no-op until it is validated on hardware.
 3. **MSR `0xC0010061` P-state limits are read-only** (error-on-write), so
@@ -71,17 +86,17 @@ Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 
 In order:
 
-1. On the mule: `8m-v0` booted; `8m-v1` is flashed. Next: boot `v1` and
-   confirm the deletions POST, then decide whether `v2` is worth a flash.
-2. Flash a rescue-CPU-safe image (supported 35 W CPU first) to prove the
-   image is structurally bootable, then the 3600 headless. The 8 MiB Gen 1
-   unit is a hardware/recovery mule, not the AGESA V9 port target
-   (`docs/firmware-map-gen1.md`).
-3. Swap the 8 MiB SPI part for the bought 16 MiB 1.8 V `W25Q128FW`
-   (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in a
-   socket, then test the existing 8 MiB image in the top half first.
-4. Wire the optional serial header and capture evidence; test beep/NIC/USB
-   signals from `docs/hardware-bringup.md` §4.
+1. Flash `8m-v1net-shrunk` (`09a3fee3…`) and boot-test it: it differs from
+   the booting `8m-v1net-blank` by 5 header bytes and validates the shrunk
+   size declarations.
+2. Build the S2 port candidate with `tools/gen1-build.py`: Gen 1 skeleton +
+   V9 AGESA PEI closure (`--v9-insert`), modules blanked in place
+   (`--dxe-blank`) and `--shrink-dxe`; then flash and boot-test it.
+3. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
+   (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
+   a socket, then test the existing 8 MiB image in the top half first.
+4. Serial console is shelved until the `COM1` header pinout/levels are
+   known; the breadcrumb image (`8m-v1net-bc`) is ready to test then.
 5. Check which `CbsSetupDxe*` runs and whether the NBIO Common Options page
    is reachable (`docs/ctdp.md`).
 6. Measure wall power with a meter; decide whether cTDP in setup is enough
@@ -108,15 +123,22 @@ the SPI lock behaviour on the live unit; the structural validity and
 hashes of `v1`–`v7`; the `power-cap.sh` dispatch.
 
 **Proven on hardware:** the Gen 1 mule reaches UEFI setup with an A6-8570E
-(35 W Bristol Ridge) and boots the `8m-v0` control image, so board, socket,
-RAM, video, external flashing and recovery are functional with family 15h
-parts. A boot rewrites only NVAR #1 and the PSP training block; every code
-region stays byte-identical. The 65 W A8-9600 never POSTs with multiple known-good
-DIMMs across single/dual channel and both slots, and its pins are
-discoloured; it is not a usable CPU.
+(35 W Bristol Ridge) and boots `8m-v0` (stock control), `8m-probe1`
+(recompressed DXE) and `8m-v1net-blank` (four network modules blanked in
+place), so board, socket, RAM, video, external flashing and recovery are
+functional, and DXE module absence is harmless when no file moves. Every
+image that shifts a surviving DXE file's offset hangs silently. The board
+does not POST while the SOIC clip/programmer is attached; that is not a
+firmware fault. A boot rewrites only NVAR #1 and the PSP training block;
+every code region stays byte-identical. The 65 W A8-9600 never POSTs with
+multiple known-good DIMMs across single/dual channel and both slots, and
+its pins are discoloured; it is not a usable CPU.
 
-**Assumed / unproven:** that a mixed-AGESA image boots; that the donor
-graphics modules fix headless POST; that APCB from the ASRock donor trains
-memory on the M715q; that cTDP will accept a 35 W setting; that a firmware
-power cap is enforceable without signed SMU changes. These are exactly what
-the mule is for.
+**Assumed / unproven:** that the firmware accepts shrunk DXE size
+declarations (`8m-v1net-shrunk`, flashed and boot test pending); that a
+mixed-AGESA (V9 closure) image boots on the Gen 1 skeleton; that the donor
+graphics
+modules fix headless POST; that APCB from the donor trains memory on the
+M715q; that cTDP will accept a 35 W setting; that a firmware power cap is
+enforceable without signed SMU changes. These are exactly what the mule
+is for.

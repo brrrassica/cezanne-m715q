@@ -18,3 +18,10 @@ build/
 
 !roms/**
 __pycache__/
+
+# Derivable extraction/report artifacts, even under roms/ (last-match-wins
+# after `!roms/**`)
+roms/*.dump/
+roms/*.guids.csv
+roms/*.report.txt
+*.o

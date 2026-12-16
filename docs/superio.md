@@ -92,10 +92,22 @@ It does **not** prove which SIO part is soldered on a given board, how its
 pins are muxed, which UARTs are exposed on headers, or what the hardware
 monitor inputs measure. Those are board facts.
 
-## Comparing with the older mule UEFI
+One such board fact, from the Gen 1 mule (MT `10M2`, BIOS `M11KT53A`): its
+BIOS setup **exposes none of the serial menus** — no
+`IT8738 Super IO Configuration` page, no `Serial Port 1..6 Configuration`,
+no console redirection — although all of those strings are present in the
+`Setup` module and the HII code. The pages are compiled out or gated on a
+board/config flag in this build, so the `COM1` header's UART cannot be
+enabled from the setup UI. Enabling it needs either a hidden-page toggle
+(e.g. an AMI setup question not shown) or firmware surgery; meanwhile the
+`serial-breadcrumb` driver (`docs/tools.md`) drives the 16550 directly and
+only needs the hardware muxed to the header.
 
-Prerequisite: the mule's UEFI image. It is not in this repo and not on this
-machine, so the comparison is pending until the Gen-1 dump is available.
+## Comparing with the Gen 1 mule UEFI
+
+The Gen 1 mule dump exists locally (`dumps/m715q-10m2-mule/10m2-mule-1.bin`,
+gitignored; mapped in `docs/firmware-map-gen1.md`), so the comparison is
+runnable:
 
 ```sh
 python3 tools/sio-mem-compare.py <gen2-dump> <mule-dump> --domain sio

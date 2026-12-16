@@ -25,11 +25,12 @@ and `tools/tests/test-power-cap.sh` are executable.
 | `ffs-replace.py` | Replace one FFS file inside an FV, including inside LZMA DXE volumes | no |
 | `transplant.py` | Rebuild both AGESA volumes from the ASRock donor | no |
 | `bl2-patch.py` | Patch `$BL2`: add microcode, optionally donor APCB/APCB_COPY | no |
-| `inject-driver.py` | Add the `smu-power-cap` DXE driver to an image | no |
+| `inject-driver.py` | Add a DXE driver (power cap, serial breadcrumb) to an image | no |
 | `power-cap.sh` | Apply a socket power cap at runtime on the target machine | **yes** (unless `--dry-run`) |
 | `tests/test-power-cap.sh` | Dispatch tests for `power-cap.sh`, no hardware needed | no |
 | `stream.c` | STREAM memory-bandwidth benchmark | **yes** (on the target machine) |
-| `drivers/smu-power-cap/build.sh` | Compile the fail-safe DXE driver | no |
+| `drivers/smu-power-cap/build.sh` | Compile the fail-safe power-cap DXE driver | no |
+| `drivers/serial-breadcrumb/build.sh` | Compile the serial/POST-code breadcrumb DXE driver | no |
 
 ## External prerequisites
 
@@ -195,10 +196,13 @@ copied byte-for-byte.
 
 The builder is pad-aware where `fv-validate.py` is not, and it adjusts
 new FFS headers to AMI's checksum convention (header sum `0xA2`, not
-EDK2's `0x00`). It refuses to write an image if the PEI volume overflows,
-the DXE payload no longer fits, or the rebuilt volume fails its structural
-check. It produced `roms/m715q-8m-v1.rom` and `-v2.rom`; see
-[`transplant-log.md`](transplant-log.md).
+EDK2's `0x00`). Repacking keeps every in-volume pad file verbatim (the
+leading pad carries the FV extended header) and keeps the DXE apriori file
+at its original size while dropping entries for deleted modules, so no file
+moves except past the deletions. It refuses to write an image if the PEI
+volume overflows, the DXE payload no longer fits, or the rebuilt volume
+fails its structural check. It produced `roms/m715q-8m-v1.rom` and
+`-v2.rom`; see [`transplant-log.md`](transplant-log.md).
 
 ## Documentation site
 
@@ -298,17 +302,50 @@ The APCB options are board-topology **guesses**: the donor is an ASRock
 AB350M-HDV, so its DRAM topology may not train on the M715q. `v4` keeps
 Lenovo's APCB and only adds microcode.
 
-### `inject-driver.py` — add the power-cap scaffold (v7)
+### `inject-driver.py` — add a DXE driver to an image
 
 ```sh
-python3 tools/inject-driver.py <base-rom> drivers/smu-power-cap/smu_power_cap.efi <out-rom>
+python3 tools/inject-driver.py <base-rom> <driver.efi> <out-rom> \
+    [--depex smu|true] [--name STR] [--guid UUID]
 ```
 
-Finds the LZMA DXE volume containing the SmuServices protocol, appends a new
-FFS file (DXE_DEPEX on `669ED5B1-…` + PE32 + UI, file GUID
-`A72E5C10-2B7D-4E63-9D41-5F0C8B1A6E42`), rebuilds and recompresses the
-volume into the same slot. The FV header is untouched; the file uses
-existing free space.
+Finds the largest LZMA DXE volume (decoded, containing `_FVH`), inserts a new
+FFS file (DXE_DEPEX + PE32 + UI), recompresses the volume and patches the
+LZMA file in place inside its enclosing FV. Defaults: `--depex smu` (depends
+on the SmuServices protocol), name `SmuPowerCap`, file GUID
+`A72E5C10-2B7D-4E63-9D41-5F0C8B1A6E42`.
+
+`--depex true` builds an always-true depex, so the driver is dispatched in
+file order — i.e. last, since it is appended at the end of the volume.
+Because a `--dxe-blank` image has its deleted modules replaced by pad files
+and almost no free space, the tool splits one large pad into
+`pad + driver + pad` instead of shifting anything.
+
+The old version appended after the last FFS entry and rebuilt the enclosing
+FV. That broke on the Gen-1 image: the file scan runs into a bogus
+`0xFFFFF…` trailer and silently drops every real file after it, which moved
+the LZMA file and left an undecodable image. The in-place patch avoids the
+problem entirely.
+
+### `serial-breadcrumb` — prove DXE dispatch reached the end
+
+```sh
+drivers/serial-breadcrumb/build.sh
+python3 tools/inject-driver.py roms/<base>.rom \
+    drivers/serial-breadcrumb/breadcrumb.efi /tmp/opencode/bc.rom \
+    --depex true --name SerialBreadcrumb \
+    --guid 5C0D2E31-8B4A-42F6-9E27-3D5A1C7B9F04
+```
+
+A protocol-free driver appended to the end of the DXE volume. It programs a
+16550 at `0x3F8`/`0x2F8`/`0x3E8`/`0x2E8` directly (115200 8N1) and prints
+`BC:END_OF_DXE`, a per-base present/absent line, and `BC:EXIT`; it also
+writes POST codes `0xB1`/`0xB2`/`0xB3` to port `0x80`.
+
+If it prints, DXE dispatch completed and the hang is in BDS or later. If it
+never prints (and the board still hangs), the failure is in PEI/early DXE.
+It needs an enabled Super I/O UART — the `COM1` header on the mule board —
+so it is only useful once serial is working.
 
 ## Runtime power tools
 

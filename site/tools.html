@@ -138,7 +138,7 @@
 </tr>
 <tr>
 <td><code>inject-driver.py</code></td>
-<td>Add the <code>smu-power-cap</code> DXE driver to an image</td>
+<td>Add a DXE driver (power cap, serial breadcrumb) to an image</td>
 <td>no</td>
 </tr>
 <tr>
@@ -158,7 +158,12 @@
 </tr>
 <tr>
 <td><code>drivers/smu-power-cap/build.sh</code></td>
-<td>Compile the fail-safe DXE driver</td>
+<td>Compile the fail-safe power-cap DXE driver</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>drivers/serial-breadcrumb/build.sh</code></td>
+<td>Compile the serial/POST-code breadcrumb DXE driver</td>
 <td>no</td>
 </tr>
 </tbody>
@@ -211,7 +216,7 @@
 <div class="sourceCode" id="cb9"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/gen1-build.py <span class="op">&lt;</span>base-8m<span class="op">&gt;</span> <span class="op">&lt;</span>out<span class="op">&gt;</span> --tree <span class="op">&lt;</span>base-tree<span class="op">&gt;</span> <span class="dt">\</span></span>
 <span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">--drop</span> REGEX [--drop REGEX]... [--v9-insert <span class="op">&lt;</span>donor-tree<span class="op">&gt;</span>] <span class="pp">[-</span><span class="ss">v</span><span class="pp">]</span></span></code></pre></div>
 <p><code>--drop</code> matches module names from the base tree. Without <code>--v9-insert</code>, each dropped file is replaced in place by a same-size FFS pad, so no PEI offset moves. With <code>--v9-insert</code>, the PEI volume is repacked: AGESA V1 PEI modules are removed, the donor's Matisse/Cezanne PEI modules are inserted, and the trailing AP pad is resized so the Volume Top File stays at its absolute address. The nested LZMA DXE volume is dropped-and-repacked in both modes and recompressed into its existing slot. Everything else is copied byte-for-byte.</p>
-<p>The builder is pad-aware where <code>fv-validate.py</code> is not, and it adjusts new FFS headers to AMI's checksum convention (header sum <code>0xA2</code>, not EDK2's <code>0x00</code>). It refuses to write an image if the PEI volume overflows, the DXE payload no longer fits, or the rebuilt volume fails its structural check. It produced <code>roms/m715q-8m-v1.rom</code> and <code>-v2.rom</code>; see <a href="build-history.html"><code>transplant-log.md</code></a>.</p>
+<p>The builder is pad-aware where <code>fv-validate.py</code> is not, and it adjusts new FFS headers to AMI's checksum convention (header sum <code>0xA2</code>, not EDK2's <code>0x00</code>). Repacking keeps every in-volume pad file verbatim (the leading pad carries the FV extended header) and keeps the DXE apriori file at its original size while dropping entries for deleted modules, so no file moves except past the deletions. It refuses to write an image if the PEI volume overflows, the DXE payload no longer fits, or the rebuilt volume fails its structural check. It produced <code>roms/m715q-8m-v1.rom</code> and <code>-v2.rom</code>; see <a href="build-history.html"><code>transplant-log.md</code></a>.</p>
 <h2 id="documentation-site">Documentation site</h2>
 <h3 id="build-sitepy--generate-the-github-pages-site"><code>build-site.py</code> — generate the GitHub Pages site</h3>
 <div class="sourceCode" id="cb10"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/build-site.py          <span class="co"># write site/</span></span>
@@ -246,43 +251,54 @@ base ROM ──transplant.py────────────────&gt;
 <span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/bl2-patch.py … <span class="at">--apcb</span>          <span class="co"># also swap APCB (v6)</span></span></code></pre></div>
 <p>Always appends two <code>MICROCODE_PATCH</code> entries from the donor (Cezanne <code>0xA500014</code>, Matisse <code>0x08701035</code>) into free space in <code>$BL2</code> (<code>0x478000–0x498000</code>) and updates the directory entry table. The fletcher32 directory checksum is recomputed (pspTool-verifiable). The second BIOS-directory copy at <code>0x5E7000</code> is left untouched.</p>
 <p>The APCB options are board-topology <strong>guesses</strong>: the donor is an ASRock AB350M-HDV, so its DRAM topology may not train on the M715q. <code>v4</code> keeps Lenovo's APCB and only adds microcode.</p>
-<h3 id="inject-driverpy--add-the-power-cap-scaffold-v7"><code>inject-driver.py</code> — add the power-cap scaffold (v7)</h3>
-<div class="sourceCode" id="cb16"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/inject-driver.py <span class="op">&lt;</span>base-rom<span class="op">&gt;</span> drivers/smu-power-cap/smu_power_cap.efi <span class="op">&lt;</span>out-rom<span class="op">&gt;</span></span></code></pre></div>
-<p>Finds the LZMA DXE volume containing the SmuServices protocol, appends a new FFS file (DXE_DEPEX on <code>669ED5B1-…</code> + PE32 + UI, file GUID <code>A72E5C10-2B7D-4E63-9D41-5F0C8B1A6E42</code>), rebuilds and recompresses the volume into the same slot. The FV header is untouched; the file uses existing free space.</p>
+<h3 id="inject-driverpy--add-a-dxe-driver-to-an-image"><code>inject-driver.py</code> — add a DXE driver to an image</h3>
+<div class="sourceCode" id="cb16"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/inject-driver.py <span class="op">&lt;</span>base-rom<span class="op">&gt;</span> <span class="op">&lt;</span>driver.efi<span class="op">&gt;</span> <span class="op">&lt;</span>out-rom<span class="op">&gt;</span> <span class="dt">\</span></span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a>    [--depex smu<span class="kw">|</span><span class="ex">true]</span> [--name STR] [--guid UUID]</span></code></pre></div>
+<p>Finds the largest LZMA DXE volume (decoded, containing <code>_FVH</code>), inserts a new FFS file (DXE_DEPEX + PE32 + UI), recompresses the volume and patches the LZMA file in place inside its enclosing FV. Defaults: <code>--depex smu</code> (depends on the SmuServices protocol), name <code>SmuPowerCap</code>, file GUID <code>A72E5C10-2B7D-4E63-9D41-5F0C8B1A6E42</code>.</p>
+<p><code>--depex true</code> builds an always-true depex, so the driver is dispatched in file order — i.e. last, since it is appended at the end of the volume. Because a <code>--dxe-blank</code> image has its deleted modules replaced by pad files and almost no free space, the tool splits one large pad into <code>pad + driver + pad</code> instead of shifting anything.</p>
+<p>The old version appended after the last FFS entry and rebuilt the enclosing FV. That broke on the Gen-1 image: the file scan runs into a bogus <code>0xFFFFF…</code> trailer and silently drops every real file after it, which moved the LZMA file and left an undecodable image. The in-place patch avoids the problem entirely.</p>
+<h3 id="serial-breadcrumb--prove-dxe-dispatch-reached-the-end"><code>serial-breadcrumb</code> — prove DXE dispatch reached the end</h3>
+<div class="sourceCode" id="cb17"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="ex">drivers/serial-breadcrumb/build.sh</span></span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/inject-driver.py roms/<span class="op">&lt;</span>base<span class="op">&gt;</span>.rom <span class="dt">\</span></span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>    drivers/serial-breadcrumb/breadcrumb.efi /tmp/opencode/bc.rom <span class="dt">\</span></span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--depex</span> true <span class="at">--name</span> SerialBreadcrumb <span class="dt">\</span></span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">--guid</span> 5C0D2E31-8B4A-42F6-9E27-3D5A1C7B9F04</span></code></pre></div>
+<p>A protocol-free driver appended to the end of the DXE volume. It programs a 16550 at <code>0x3F8</code>/<code>0x2F8</code>/<code>0x3E8</code>/<code>0x2E8</code> directly (115200 8N1) and prints <code>BC:END_OF_DXE</code>, a per-base present/absent line, and <code>BC:EXIT</code>; it also writes POST codes <code>0xB1</code>/<code>0xB2</code>/<code>0xB3</code> to port <code>0x80</code>.</p>
+<p>If it prints, DXE dispatch completed and the hang is in BDS or later. If it never prints (and the board still hangs), the failure is in PEI/early DXE. It needs an enabled Super I/O UART — the <code>COM1</code> header on the mule board — so it is only useful once serial is working.</p>
 <h2 id="runtime-power-tools">Runtime power tools</h2>
 <h3 id="power-capsh--cap-socket-power-on-the-target"><code>power-cap.sh</code> — cap socket power on the target</h3>
-<div class="sourceCode" id="cb17"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="fu">sudo</span> tools/power-cap.sh                <span class="co"># 35000 mW</span></span>
-<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a><span class="fu">sudo</span> tools/power-cap.sh 30000          <span class="co"># custom limit</span></span>
-<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a><span class="ex">tools/power-cap.sh</span> <span class="at">--dry-run</span>           <span class="co"># print what it would run</span></span>
-<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a><span class="va">CPUINFO</span><span class="op">=</span>/path/to/cpuinfo <span class="ex">tools/power-cap.sh</span> <span class="at">--dry-run</span>   <span class="co"># test dispatch</span></span></code></pre></div>
+<div class="sourceCode" id="cb18"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="fu">sudo</span> tools/power-cap.sh                <span class="co"># 35000 mW</span></span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a><span class="fu">sudo</span> tools/power-cap.sh 30000          <span class="co"># custom limit</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a><span class="ex">tools/power-cap.sh</span> <span class="at">--dry-run</span>           <span class="co"># print what it would run</span></span>
+<span id="cb18-4"><a href="#cb18-4" aria-hidden="true" tabindex="-1"></a><span class="va">CPUINFO</span><span class="op">=</span>/path/to/cpuinfo <span class="ex">tools/power-cap.sh</span> <span class="at">--dry-run</span>   <span class="co"># test dispatch</span></span></code></pre></div>
 <ul>
 <li><strong>Zen (family 17h/19h, 3600/5600G):</strong> sets STAPM, PPT-fast and PPT-slow via <code>ryzenadj</code> — a real socket power cap.</li>
 <li><strong>Family 15h (Bristol Ridge A8-9600):</strong> no SMU PPT mailbox exists, so it derates the top P-state with <code>cpupower frequency-set --max 2.4GHz</code>. That lowers power but is not a calibrated wattage cap.</li>
 <li>Runtime only: re-apply after every reboot. See <code>docs/power-limit.md</code>.</li>
 </ul>
 <h3 id="teststest-power-capsh--dispatch-tests"><code>tests/test-power-cap.sh</code> — dispatch tests</h3>
-<div class="sourceCode" id="cb18"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> tools/tests/test-power-cap.sh</span></code></pre></div>
+<div class="sourceCode" id="cb19"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bash</span> tools/tests/test-power-cap.sh</span></code></pre></div>
 <p>Feeds synthetic <code>/proc/cpuinfo</code> files to <code>power-cap.sh --dry-run</code> and checks that Zen uses <code>ryzenadj</code>, Bristol Ridge uses the P-state path and never claims a PPT cap, and an unknown family is rejected. No hardware needed; exit 0 = all pass.</p>
 <h3 id="streamc--mem-bandwidthmd--memory-bandwidth"><code>stream.c</code> / <code>mem-bandwidth.md</code> — memory bandwidth</h3>
-<div class="sourceCode" id="cb19"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="fu">gcc</span> <span class="at">-O3</span> <span class="at">-march</span><span class="op">=</span>native <span class="at">-funroll-loops</span> <span class="at">-o</span> stream tools/stream.c</span>
-<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a><span class="ex">./stream</span></span></code></pre></div>
+<div class="sourceCode" id="cb20"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="fu">gcc</span> <span class="at">-O3</span> <span class="at">-march</span><span class="op">=</span>native <span class="at">-funroll-loops</span> <span class="at">-o</span> stream tools/stream.c</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a><span class="ex">./stream</span></span></code></pre></div>
 <p>Confirms the memory really runs at its rated speed (the M715q reports the memory <em>clock</em> as if it were the data rate). See <code>tools/mem-bandwidth.md</code> for reference numbers and methodology.</p>
 <h2 id="driver">Driver</h2>
 <h3 id="driverssmu-power-cap"><code>drivers/smu-power-cap/</code></h3>
 <p>A fail-safe DXE driver: it locates the SmuServices protocol and does nothing else. <code>SMU_PPT_MSG_ID</code> defaults to 0, so it never touches the SMU mailbox until a verified message ID is supplied at build time.</p>
-<div class="sourceCode" id="cb20"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="ex">drivers/smu-power-cap/build.sh</span></span></code></pre></div>
+<div class="sourceCode" id="cb21"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">drivers/smu-power-cap/build.sh</span></span></code></pre></div>
 <p>Compiles with <code>clang --target=x86_64-unknown-windows-gnu</code> and links with <code>lld-link</code>; no EDK2 needed. See its <code>README.md</code> and <code>docs/power-limit.md</code> for why the mailbox poke is deliberately disabled.</p>
 <h2 id="common-workflows">Common workflows</h2>
 <p>Verify a dump or image:</p>
-<div class="sourceCode" id="cb21"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/rom-check.py image.rom</span>
-<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/fvmap.py image.rom</span></code></pre></div>
+<div class="sourceCode" id="cb22"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/rom-check.py image.rom</span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/fvmap.py image.rom</span></code></pre></div>
 <p>Compare two images and see which volumes changed:</p>
-<div class="sourceCode" id="cb22"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/fvmap.py roms/m715q-agesa-transplant-v4.rom roms/m715q-agesa-transplant-v7.rom</span></code></pre></div>
+<div class="sourceCode" id="cb23"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/fvmap.py roms/m715q-agesa-transplant-v4.rom roms/m715q-agesa-transplant-v7.rom</span></code></pre></div>
 <p>Rebuild the AGESA volumes and then layer <code>$BL2</code> changes:</p>
-<div class="sourceCode" id="cb23"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/transplant.py donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom <span class="dt">\</span></span>
-<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a>        /tmp/v3.rom /tmp/opencode/donor-map/AB35HDV10.50.dump /tmp/opencode/lenovo-map/m1xkt41a.dump</span>
-<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/bl2-patch.py /tmp/v3.rom /tmp/v4.rom <span class="dt">\</span></span>
-<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a>        donors/asrock-ab350m-hdv-10.50/AB35HDV10.50 /tmp/opencode/donor-map/AB35HDV10.50.dump</span></code></pre></div>
+<div class="sourceCode" id="cb24"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/transplant.py donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom <span class="dt">\</span></span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a>        /tmp/v3.rom /tmp/opencode/donor-map/AB35HDV10.50.dump /tmp/opencode/lenovo-map/m1xkt41a.dump</span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/bl2-patch.py /tmp/v3.rom /tmp/v4.rom <span class="dt">\</span></span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a>        donors/asrock-ab350m-hdv-10.50/AB35HDV10.50 /tmp/opencode/donor-map/AB35HDV10.50.dump</span></code></pre></div>
 <p>Always re-verify the output (<code>rom-check.py</code>, <code>fvmap.py</code>, pspTool for <code>$BL2</code> changes) and update <code>SHA256SUMS</code> if you keep the image.</p>
 
 </article>
@@ -314,7 +330,8 @@ base ROM ──transplant.py────────────────&gt;
 <li class="lvl3"><a href="#ffs-replacepy--replace-one-ffs-file-in-an-fv">ffs-replace.py — replace one FFS file in an FV</a></li>
 <li class="lvl3"><a href="#transplantpy--full-agesa-rebuild-v3">transplant.py — full AGESA rebuild (v3)</a></li>
 <li class="lvl3"><a href="#bl2-patchpy--bl2-microcodeapcb-v4v6">bl2-patch.py — $BL2 microcode/APCB (v4–v6)</a></li>
-<li class="lvl3"><a href="#inject-driverpy--add-the-power-cap-scaffold-v7">inject-driver.py — add the power-cap scaffold (v7)</a></li>
+<li class="lvl3"><a href="#inject-driverpy--add-a-dxe-driver-to-an-image">inject-driver.py — add a DXE driver to an image</a></li>
+<li class="lvl3"><a href="#serial-breadcrumb--prove-dxe-dispatch-reached-the-end">serial-breadcrumb — prove DXE dispatch reached the end</a></li>
 <li class="lvl2"><a href="#runtime-power-tools">Runtime power tools</a></li>
 <li class="lvl3"><a href="#power-capsh--cap-socket-power-on-the-target">power-cap.sh — cap socket power on the target</a></li>
 <li class="lvl3"><a href="#teststest-power-capsh--dispatch-tests">tests/test-power-cap.sh — dispatch tests</a></li>

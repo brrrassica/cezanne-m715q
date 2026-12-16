@@ -5,11 +5,14 @@ Firmware porting project: enable **Ryzen 3000-series (Matisse, e.g. 3600)** and
 (1L mini PC, AMD AM4 socket, Promontory B350-class chipset, AMI Aptio UEFI,
 16 MB SPI flash).
 
-> **Status: research and static-validation phase.** Several transplant images
-> have been built but nothing is boot-tested or flashed on the target yet.
-> This repo documents the plan, the tooling, and the porting work itself;
-> see `docs/status.md` for the current state and `docs/README.md` for the
-> documentation index.
+> **Status: first modded 8 MiB image boots (2026-12-17).** On the Gen 1 mule
+> (8 MB SPI, A6-8570E), the stock control, a recompressed-DXE probe and
+> `8m-v1net-blank` — four network DXE modules blanked in place — all reach
+> UEFI setup. Every image that *moves* a surviving DXE module hangs, so the
+> proven recipe is: blank modules in place, then `--shrink-dxe` (86 KB freed
+> so far). The Gen 2 16 MB transplant images remain unbooted. See
+> `docs/status.md` for the current state, `docs/transplant-log.md` for the
+> flash-test log, and `docs/README.md` for the documentation index.
 >
 > The same notes are published as a static site: `site/` is generated from
 > this file and `docs/` by `tools/build-site.py`, and
@@ -59,13 +62,15 @@ graphics load.
   Bristol Ridge A10 CPUs and with Ryzen PRO 2400GE — identical hardware,
   only the bundled CPU and shipped BIOS version differ. Cheap A10-bundled
   units are fine as donor mules.
-- **SPI flash**: 16 MB SOIC8 (confirmed by DMI on a real unit). Pin-compatible
-  32 MB (e.g. W25Q256) is a last-resort upgrade path; 16 MB suffices for
-  ComboAM4v2 images (the ASRock donor ROM is 16 MB).
+- **SPI flash**: 8 MB SOIC8 on Gen 1 units (`W25Q64FW`, 1.8 V — see
+  `docs/firmware-map-gen1.md`), 16 MB on the Gen 2 donor. Pin-compatible
+  larger parts are an upgrade path; 16 MB suffices for ComboAM4v2 images
+  (the ASRock donor ROM is 16 MB).
 - **No PCIe slot** (M.2 only) — a PCIe POST-code card will NOT work.
 - **Debug options, best to worst**: internal speaker header (beep codes),
-  unpopulated serial header (check the board for it), NIC link LED, USB
-  enumeration, and auto-SSH into a known-bootable OS.
+  serial header (Gen 1 boards have a `COM1` header, but the tested M11KT53A
+  BIOS exposes no COM setup menus — see `docs/superio.md`), NIC link LED,
+  USB enumeration, and auto-SSH into a known-bootable OS.
 - **Recovery path**: SOIC8 clip + programmer (CH341A works; a Pi/Pico with
   flashrom is more reliable). Best practice: desolder and socket the chip,
   keep a pristine verified dump. With a good dump, software bricks are
@@ -103,7 +108,8 @@ self-update: its factory BIOS predates Ryzen support, so a first flash with
 a Ryzen-capable BIOS must be done via clip, or use a cheap rescue CPU
 supported by both BIOS generations: a **Bristol Ridge A-series** (e.g.
 A8-9600, the native Gen 1 family - still present in M1XKT41A) or an
-**Athlon 200GE**.
+**Athlon 200GE**. (On our mule, the A8-9600 sample never POSTed in any RAM
+configuration; the A6-8570E works - see `docs/status.md`.)
 
 ## Plan
 
@@ -143,7 +149,8 @@ image or set in hidden setup menus.
 - `docs/` — how-to documentation for future users (index: `docs/README.md`;
   current state: `docs/status.md`)
 - `roms/` — built transplant images and their `SHA256SUMS`
-- `drivers/` — the fail-safe `smu-power-cap` DXE driver scaffold
+- `drivers/` — DXE driver sources: the fail-safe `smu-power-cap` scaffold
+  and the `serial-breadcrumb` debug driver (see `docs/tools.md`)
 - Private notes (local, gitignored) contain machine-specific details, SSH
   addresses, and personal findings.
 

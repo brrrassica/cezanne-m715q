@@ -275,8 +275,9 @@
 <h2 id="what-this-proves-and-does-not-prove">What this proves and does not prove</h2>
 <p>It proves that the image targets an ITE IT8738-class LPC SIO, which index ports and logical devices it uses, and which firmware modules implement the access.</p>
 <p>It does <strong>not</strong> prove which SIO part is soldered on a given board, how its pins are muxed, which UARTs are exposed on headers, or what the hardware monitor inputs measure. Those are board facts.</p>
-<h2 id="comparing-with-the-older-mule-uefi">Comparing with the older mule UEFI</h2>
-<p>Prerequisite: the mule's UEFI image. It is not in this repo and not on this machine, so the comparison is pending until the Gen-1 dump is available.</p>
+<p>One such board fact, from the Gen 1 mule (MT <code>10M2</code>, BIOS <code>M11KT53A</code>): its BIOS setup <strong>exposes none of the serial menus</strong> — no <code>IT8738 Super IO Configuration</code> page, no <code>Serial Port 1..6 Configuration</code>, no console redirection — although all of those strings are present in the <code>Setup</code> module and the HII code. The pages are compiled out or gated on a board/config flag in this build, so the <code>COM1</code> header's UART cannot be enabled from the setup UI. Enabling it needs either a hidden-page toggle (e.g. an AMI setup question not shown) or firmware surgery; meanwhile the <code>serial-breadcrumb</code> driver (<code>docs/tools.md</code>) drives the 16550 directly and only needs the hardware muxed to the header.</p>
+<h2 id="comparing-with-the-gen-1-mule-uefi">Comparing with the Gen 1 mule UEFI</h2>
+<p>The Gen 1 mule dump exists locally (<code>dumps/m715q-10m2-mule/10m2-mule-1.bin</code>, gitignored; mapped in <code>docs/firmware-map-gen1.md</code>), so the comparison is runnable:</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tools/sio-mem-compare.py <span class="op">&lt;</span>gen2-dump<span class="op">&gt;</span> <span class="op">&lt;</span>mule-dump<span class="op">&gt;</span> --domain sio</span></code></pre></div>
 <p>The script reports, per SIO module (<code>=</code>/<code>~</code>/<code>!</code>/<code>+</code>/<code>-</code>), the differing evidence strings and the ITE access signature (ports and unlock bytes).</p>
 <p>How to read it:</p>
@@ -308,7 +309,7 @@
 <li class="lvl2"><a href="#gen-2-sio-module-inventory">Gen-2 SIO module inventory</a></li>
 <li class="lvl2"><a href="#how-the-sio-is-actually-accessed">How the SIO is actually accessed</a></li>
 <li class="lvl2"><a href="#what-this-proves-and-does-not-prove">What this proves and does not prove</a></li>
-<li class="lvl2"><a href="#comparing-with-the-older-mule-uefi">Comparing with the older mule UEFI</a></li>
+<li class="lvl2"><a href="#comparing-with-the-gen-1-mule-uefi">Comparing with the Gen 1 mule UEFI</a></li>
 <li class="lvl2"><a href="#related">Related</a></li>
 </ul></nav>
 </div>

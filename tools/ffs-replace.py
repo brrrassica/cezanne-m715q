@@ -119,13 +119,16 @@ def _lzma_decompress(body):
     return data, filt
 
 
-def _lzma_compress(data, filt, slot):
-    """Recompress `data`, pad with 0xFF to `slot` bytes. Returns body or None."""
+def _lzma_compress(data, filt, slot=None):
+    """Recompress `data`. With `slot`, pad with 0xFF to exactly `slot` bytes;
+    with slot=None, return the unpadded header+stream (shrunk section)."""
     filt = [dict(f, preset=9 | lzma.PRESET_EXTREME) for f in filt]
     comp = lzma.compress(data, format=lzma.FORMAT_RAW, filters=filt)
     props = (filt[0]['pb'] * 5 + filt[0]['lp']) * 9 + filt[0]['lc']
     header = (bytes([props]) + filt[0]['dict_size'].to_bytes(4, 'little')
               + len(data).to_bytes(8, 'little'))
+    if slot is None:
+        return header + comp
     if len(header) + len(comp) > slot:
         return None
     return header + comp + b'\xff' * (slot - len(header) - len(comp))
