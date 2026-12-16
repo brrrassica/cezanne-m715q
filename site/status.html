@@ -227,7 +227,7 @@
 <tr>
 <td><code>8m-v1net-s2</code></td>
 <td>S2 port candidate: Gen 1 skeleton + V9 PEI closure (<code>--v9-insert</code> from the 2400GE donor), four network DXE modules blanked, recompressed into the stock slot — <strong>no shrink</strong>; diff vs <code>8m-v1net-blank</code> confined to the PEI FV</td>
-<td>PEI: V1 <code>AmdProcessorInitPeim</code> out, 11 V9/BR modules in, 718 KB pad left, VTF at <code>0x7fef38</code> (stock); main-FV walk complete; decoded DXE volume identical to blank; flashing next</td>
+<td>PEI: V1 <code>AmdProcessorInitPeim</code> out, 11 V9/BR modules in, 718 KB pad left, VTF at <code>0x7fef38</code> (stock); main-FV walk complete; decoded DXE volume identical to blank; flashed and read back byte-identical, boot test pending (A6-8570E)</td>
 </tr>
 </tbody>
 </table>
@@ -242,7 +242,7 @@
 <h2 id="next-actions">Next actions</h2>
 <p>In order:</p>
 <ol type="1">
-<li>Flash <code>8m-v1net-s2</code> (<code>549fd621…</code>), double read-back, clip off before power-on, and boot-test it with the A6-8570E: the S2 port candidate differs from the booting <code>8m-v1net-blank</code> only inside the PEI FV (V9 PEI closure, no shrink, VTF at the stock address).</li>
+<li>Boot-test <code>8m-v1net-s2</code> (<code>549fd621…</code>), clip removed before power-on: flashed and verified (both read-backs match); it differs from the booting <code>8m-v1net-blank</code> only inside the PEI FV (V9 PEI closure, no shrink, VTF at the stock address).</li>
 <li>If it POSTs and boots: power off, swap in the Ryzen 5 3600, and test Matisse memory training with the V9 closure. If the V9 insert had overflowed the PEI FV or the DXE slot, the 8 MiB route would be dead and the 16 MiB chip swap becomes the only path — it did not.</li>
 <li>Swap the 8 MiB SPI part for the 16 MiB 1.8 V <code>W25Q128FW</code> (<code>docs/firmware-map-gen1.md</code> §Fitting a 16 MiB SPI flash): program it in a socket, then test the existing 8 MiB image in the top half first.</li>
 <li>Serial console is shelved until the <code>COM1</code> header pinout/levels are known; the breadcrumb image (<code>8m-v1net-bc</code>) is ready to test then.</li>
