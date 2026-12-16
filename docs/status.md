@@ -9,7 +9,9 @@ reaches UEFI setup. The root cause of every earlier silent hang is
 identified: it is the offset shift from real deletions, not module absence.
 The port recipe is therefore **blank modules in place (never move a
 survivor) + `--shrink-dxe`**, which frees comparable ROM space while moving
-nothing. Serial console is shelved (the mule BIOS exposes no COM menus),
+nothing — with one hard rule learned the hard way: the shrink may patch the
+section size only, never the FFS file size (tests 9–10). Serial console is
+shelved (the mule BIOS exposes no COM menus),
 and the board does not POST while the SOIC clip/programmer is attached.
 The 65 W A8-9600 stays eliminated. The power-cap work is researched and
 scaffolded, not enforced.
@@ -27,7 +29,7 @@ scaffolded, not enforced.
 | Power cap — firmware | **Researched, not enforced** | `docs/power-limit.md`, `docs/ctdp.md`, `docs/eco-mode.md`; driver scaffold in `v7` is a no-op |
 | Power cap — runtime | **Done and tested** | `tools/power-cap.sh` + `tools/tests/test-power-cap.sh` (4/4 pass) |
 | Subsystem mapping (power, SIO, memory) | **Gen-2 done; Gen-1 blocked** | `docs/power-delivery.md`, `docs/superio.md`, `docs/memory-training.md`; comparison tools ready, need the mule image |
-| 8 MiB size-optimisation plan | **v0 + v1net-blank boot; recipe proven** | `docs/8mb-port-plan.md`; control `8m-v0` and pad-substitution `8m-v1net-blank` boot; all real-deletion images hang (offset shift); `--dxe-blank` + `--shrink-dxe` in `tools/gen1-build.py` frees equivalent space with zero layout risk; `8m-v2` (V9 PEI closure) still unflashed |
+| 8 MiB size-optimisation plan | **v0 + v1net-blank boot; recipe proven, fixed shrink awaiting boot test** | `docs/8mb-port-plan.md`; control `8m-v0` and pad-substitution `8m-v1net-blank` boot; all real-deletion images hang (offset shift); `--dxe-blank` + `--shrink-dxe` (section-size only) in `tools/gen1-build.py` frees equivalent space with zero layout risk; a file-size shrink is fatal (test 10); `8m-v2` (V9 PEI closure) still unflashed |
 | Hardware bring-up | **Proven loop** | Gen 1 mule POSTs to UEFI setup with an A6-8570E (35 W Bristol Ridge; BIOS `M11KT53A`) and boots `8m-v0` and `8m-v1net-blank`. Rule: the board does not POST while the SOIC clip/programmer is attached — flash, then remove before power-on. Serial console shelved: this BIOS has no COM menus. The 65 W A8-9600 never POSTs and is eliminated. Working daily M715q is not modded |
 
 ## Image matrix
@@ -35,7 +37,8 @@ scaffolded, not enforced.
 All images live in `roms/` and match `roms/SHA256SUMS` (verified with
 `sha256sum -c`): `v1`–`v7` are 16 MiB Gen 2, the `8m-*` images are 8 MiB
 Gen 1. `8m-v0`, `8m-probe1` and `8m-v1net-blank` boot on the mule; every
-image that moves a surviving DXE file hangs; the 16 MiB `v1`–`v7` remain
+image that moves a surviving DXE file hangs, and a shortened DXE FFS file
+breaks boot launch (test 10); the 16 MiB `v1`–`v7` remain
 unbooted.
 
 | Image | What it changes | Static verification |
@@ -55,7 +58,8 @@ unbooted.
 | `8m-v1p` | 14 drops with the 44-byte pad preserved, apriori cleaned | no beeps but **silent hang** at end of DXE / BDS entry |
 | `8m-v1q/nobadge/nf/net/finger` | deletion variants isolating which module group hangs | all **silent hang**; each shifts DXE offsets after its first deletion |
 | `8m-v1net-blank` | the four network modules replaced by same-size pad files; every offset identical to `8m-v0` | **boots** — module absence is harmless; the hang was the offset shift (test 8) |
-| `8m-v1net-shrunk` | `8m-v1net-blank` + `--shrink-dxe`: DXE section 2,836,319 → 2,750,254 B (86,065 B freed) | byte-diff vs `8m-v1net-blank` is 5 header bytes; flashed and read back byte-identical, boot test pending |
+| `8m-v1net-shrunk` | `8m-v1net-blank` + `--shrink-dxe` v1 (buggy): FFS file size + section size both shrunk, DXE section 2,836,319 → 2,750,254 B (86,065 B freed) | byte-diff vs `8m-v1net-blank` is 7 bytes; flashed and read back byte-identical; **hangs at boot launch** (test 9: video + setup OK, every boot option incl. live USB stuck at splash) — the shortened FFS file ends the main-FV walk at `0x47ab00`, hiding the ~10 files after the DXE file (test 10) |
+| `8m-v1net-shrunk2` | `8m-v1net-blank` + fixed `--shrink-dxe`: GUID section shrunk only, FFS file size stock; diff vs `8m-v1net-blank` is exactly the 3 section-size bytes at `0x1db3d0` | main-FV walk complete (matches stock), decoded volume byte-identical to blank, tail 86,065 B is 0xFF; built and verified, flash pending (clip contact) |
 | `8m-v1net-bc` | `8m-v1net-blank` + serial/POST-code breadcrumb driver injected (pad-split, no layout shift) | structural verification only; unflashed until serial works |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
@@ -63,14 +67,15 @@ Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 
 ## Blockers
 
-1. **A modded-content image boots; the shrunk variant is in flight.** The
-   Gen 1 8 MiB unit reaches UEFI setup with an A6-8570E (35 W Bristol
+1. **A modded-content image boots; the fixed shrink awaits its boot test.**
+   The Gen 1 8 MiB unit reaches UEFI setup with an A6-8570E (35 W Bristol
    Ridge) and boots `8m-v0`, `8m-probe1` and `8m-v1net-blank`, so board,
    socket, RAM, video and the flash/recovery loop work, and blanking DXE
    modules in place is safe. `8m-v1net-shrunk` — the same image with the
-   DXE section declared 86 KB smaller — is flashed and awaiting its boot
-   test to validate the shrunk size declarations the port build depends
-   on. The 65 W A8-9600
+   DXE section declared 86 KB smaller — hangs at boot launch (test 9:
+   setup works; no boot option, including a live USB, succeeds) because it
+   also shortened the FFS file size and hid the files after the DXE file;
+   the fixed `8m-v1net-shrunk2` shrinks the section only. The 65 W A8-9600
    never POSTs (no display in any RAM configuration; discoloured pins) and
    stays eliminated. Remaining runtime questions — which `CbsSetupDxe*` is
    active, whether the NBIO/CBS page is reachable, actual wall power, and
@@ -86,9 +91,10 @@ Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 
 In order:
 
-1. Flash `8m-v1net-shrunk` (`09a3fee3…`) and boot-test it: it differs from
-   the booting `8m-v1net-blank` by 5 header bytes and validates the shrunk
-   size declarations.
+1. Boot-test `8m-v1net-shrunk2` (`9f56c83a…`), clip removed before power-on:
+   it differs from the booting `8m-v1net-blank` by exactly the 3
+   section-size bytes (the FFS file size now stays stock — tests 9–10) and
+   validates the shrunk declarations the port build depends on.
 2. Build the S2 port candidate with `tools/gen1-build.py`: Gen 1 skeleton +
    V9 AGESA PEI closure (`--v9-insert`), modules blanked in place
    (`--dxe-blank`) and `--shrink-dxe`; then flash and boot-test it.
@@ -134,8 +140,9 @@ every code region stays byte-identical. The 65 W A8-9600 never POSTs with
 multiple known-good DIMMs across single/dual channel and both slots, and
 its pins are discoloured; it is not a usable CPU.
 
-**Assumed / unproven:** that the firmware accepts shrunk DXE size
-declarations (`8m-v1net-shrunk`, flashed and boot test pending); that a
+**Assumed / unproven:** that the firmware accepts a section-only shrunk DXE
+declaration (`8m-v1net-shrunk2`, boot test pending; the file-size variant
+is disproven — test 10); that a
 mixed-AGESA (V9 closure) image boots on the Gen 1 skeleton; that the donor
 graphics
 modules fix headless POST; that APCB from the donor trains memory on the

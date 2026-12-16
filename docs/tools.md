@@ -204,6 +204,14 @@ volume overflows, the DXE payload no longer fits, or the rebuilt volume
 fails its structural check. It produced `roms/m715q-8m-v1.rom` and
 `-v2.rom`; see [`transplant-log.md`](transplant-log.md).
 
+For the 8 MiB recipe, `--dxe-blank` replaces each dropped DXE module with a
+same-size pad file (nothing moves), and `--shrink-dxe` declares the
+recompressed DXE section at its real size, leaving the freed bytes inside
+the stock-sized FFS file as 0xFF insertion budget. The shrink patches the
+GUID section size only: shortening the FFS file itself ends the main-FV
+walk early and hides every file stored after the DXE file (transplant-log
+flash tests 9–10).
+
 ## Documentation site
 
 ### `build-site.py` — generate the GitHub Pages site

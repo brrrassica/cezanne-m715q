@@ -371,12 +371,69 @@ strategy survives: deletions must preserve the layout of everything else.
 ### Shrinking is now the savings mechanism
 
 `--shrink-dxe` (new) stops padding the recompressed DXE body back to the
-stock slot and instead declares the real compressed size (FFS file header +
-GUID section header sizes patched, tail 0xFF). `v1net-shrunk`
+stock slot and instead declares the real compressed size. `v1net-shrunk`
 (`09a3fee3…`): section 2,836,319 -> 2,750,254 B (**86,065 B freed**) with the
-same four modules blanked. Byte-diff vs `v1net-blank`: 5 bytes (the two size
-fields); the "freed" tail was already 0xFF. Because blanked modules are
-0xFF-filled pads, they contribute almost nothing to the LZMA stream — so
-blank+shrink saves essentially what real deletion would, without moving a
-single file. Pending: one flash cycle to confirm the firmware accepts the
-shrunk size declarations; expected risk near zero.
+same four modules blanked. Byte-diff vs `v1net-blank`: 7 bytes (the
+file-header checksum plus the file and section size fields); the "freed"
+tail was already 0xFF. Because blanked modules are 0xFF-filled pads, they
+contribute almost nothing to the LZMA stream — so blank+shrink saves
+essentially what real deletion would, without moving a single file. This
+first version also shortened the FFS file header itself, which turned out
+to be fatal (flash test 10); the fixed recipe shrinks the section only.
+
+## Flash test 9 — shrunk declarations accepted; boot-to-OS fails later
+
+`v1net-shrunk` (`09a3fee3…`) written, built-in verify passed and both
+read-backs matched. Boot result: **video works, BIOS setup fully usable**
+(`M11KT53A` main page correct), but letting it boot — or exiting setup, or
+force-booting from the boot menu — ends stuck on the Lenovo logo splash.
+
+This is a much later failure point than the `v1p`-family hang: display,
+setup and the splash all come from fully dispatched DXE and a running BDS,
+so the firmware accepts the shrunk section size declarations (86,065 B
+freed) and decompresses the identical decoded volume. The failure is
+downstream of BDS console init: no boot option succeeds and AMI BDS sits at
+the logo.
+
+Because the decoded DXE volume is byte-identical to the booting
+`v1net-blank`, the image content itself is not a candidate for the
+difference. Suspects, to be separated by test: (a) SSD/ESP state damaged by
+repeated forced power-offs (a corrupt ESP/bootloader makes every boot
+option fail, which looks exactly like this), (b) NVRAM boot-order junk from
+the interrupted boots, (c) `v1net-blank` itself never verified beyond
+setup, i.e. network-module absence breaking the boot path after all.
+Discriminator: boot a live USB (no SSD involved), check Startup boot
+order/NVRAM entries, then if needed reflash `v1net-blank` and compare;
+`v0` remains the control.
+
+**Outcome (same day):** the live USB hung at the same splash. That
+eliminates (a) and (b): with no SSD and no stored boot-order involvement,
+the boot-launch path itself is broken in this image.
+
+## Flash test 10 — root cause: the FFS file size must stay stock
+
+The live-USB result pinned the difference to those 7 header bytes.
+Enumerating the main FV (`0x187000`–`0x680000`) shows what they did: the
+FV walker stops at the first 0xFF-looking file header, and shortening the
+DXE file's FFS size made the walk stop inside the old file extent — at
+`0x47ab00` instead of past `0x4a5728`. Everything stored after the DXE
+LZMA file was silently hidden: a RAW file
+`a4e64d1b-0f44-4d2a-a2af-fdfa3606a07d` (0xabe B), four AMI RAW files
+`05ca01fd/01fe/0201/0202-0fc1-11dc-9011-00173153eba8` (4/16/8/4 KiB,
+power-of-two sizes — almost certainly CPU microcode patches), and a
+FREEFORM file `5c3db34c-75be-4641-b064-c6247abe1ff6` (0x9725 B). Setup kept
+working because DXE dispatch runs out of the decompressed inner volume;
+boot launch needs whichever of the hidden files AGESA/BDS consume from the
+outer FV.
+
+Fix (in `tools/gen1-build.py`): shrink the GUID section only. The FFS file
+header keeps its stock size, bytes and checksums; the freed 86,065 B stay
+inside the stock-sized file as 0xFF, ready to absorb future stream growth
+(the stock slot is the port build's insertion budget). `v1net-shrunk2`
+(`9f56c83a…`) therefore differs from the booting `v1net-blank` by
+**exactly 3 bytes** (the section size at `0x1db3d0`), its main-FV walk is
+complete (all 12 trailing entries, ending at the known bogus trailer), and
+its decoded volume is byte-identical to blank's.
+
+Flash: the first write attempt found no chip ("unknown SPI chip (RDID)" —
+the marginal SOIC-8 clip again). Retry after reseating: pending.

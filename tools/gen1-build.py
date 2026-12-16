@@ -444,20 +444,23 @@ def patch_dxe(rom, names, drops, log_lines):
                      f"(decoded {len(new_data):,} B)")
     if SHRINK_DXE:
         raw = ffsr._lzma_compress(new_data, filt, None)
-        if raw is None or len(raw) >= ssz:
+        if raw is None or 0x18 + len(raw) > ssz:
             log_lines.append("DXE shrink: recompressed stream does not fit, "
                              "keeping padded slot")
             return out
         new_sec_size = 0x18 + len(raw)
-        file_off = p - 0x18
-        fhdr = bytearray(out[file_off:file_off + 0x18])
-        fhdr[0x14:0x17] = (0x18 + new_sec_size).to_bytes(3, "little")
-        out[file_off:file_off + 0x18] = ffsr.recompute_checksums(bytes(fhdr), 0x18)
+        # Shrink the GUID section only; the FFS file header keeps its stock
+        # size and bytes. The main-FV walker stops at the first 0xFF file
+        # header, so a shortened file hides every file stored after this one
+        # (microcode/RAW files behind the DXE file - flash test 9: setup
+        # works, boot launch dead). The freed bytes stay inside the
+        # stock-sized file as 0xFF padding, ready for future stream growth.
         out[p:p + 3] = new_sec_size.to_bytes(3, "little")
         out[p + 0x18:p + 0x18 + len(raw)] = raw
         out[p + 0x18 + len(raw):p + ssz] = b"\xff" * (ssz - 0x18 - len(raw))
         log_lines.append(f"DXE shrink: section {ssz:,} -> {new_sec_size:,} B "
-                         f"({ssz - new_sec_size:,} B freed, tail now 0xFF)")
+                         f"({ssz - new_sec_size:,} B freed, tail now 0xFF, "
+                         f"FFS file size kept stock)")
     return out
 
 
