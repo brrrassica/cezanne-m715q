@@ -358,7 +358,7 @@ def fix_apriori(blob, dropped, log_lines):
 
 KEEP_APRIORI = False
 BLANK_DXE = False  # replace DXE drops with same-size pad files (no layout shift)
-SHRINK_DXE = False  # let the recompressed DXE section shrink to its real size
+SHRINK_DXE = False  # unused; --shrink-dxe refuses at the CLI (tests 9-11)
 
 
 def patch_dxe(rom, names, drops, log_lines):
@@ -442,30 +442,11 @@ def patch_dxe(rom, names, drops, log_lines):
     log_lines.append(f"DXE: {len(ents)} entries -> {len(keep)}, "
                      f"{len(body):,} B slot, recompressed {len(new_body):,} B "
                      f"(decoded {len(new_data):,} B)")
-    if SHRINK_DXE:
-        raw = ffsr._lzma_compress(new_data, filt, None)
-        if raw is None or 0x18 + len(raw) > ssz:
-            log_lines.append("DXE shrink: recompressed stream does not fit, "
-                             "keeping padded slot")
-            return out
-        new_sec_size = 0x18 + len(raw)
-        # Shrink the GUID section only; the FFS file header keeps its stock
-        # size and bytes. The main-FV walker stops at the first 0xFF file
-        # header, so a shortened file hides every file stored after this one
-        # (microcode/RAW files behind the DXE file - flash test 9: setup
-        # works, boot launch dead). The freed bytes stay inside the
-        # stock-sized file as 0xFF padding, ready for future stream growth.
-        out[p:p + 3] = new_sec_size.to_bytes(3, "little")
-        out[p + 0x18:p + 0x18 + len(raw)] = raw
-        out[p + 0x18 + len(raw):p + ssz] = b"\xff" * (ssz - 0x18 - len(raw))
-        log_lines.append(f"DXE shrink: section {ssz:,} -> {new_sec_size:,} B "
-                         f"({ssz - new_sec_size:,} B freed, tail now 0xFF, "
-                         f"FFS file size kept stock)")
     return out
 
 
 def main():
-    global VERBOSE, KEEP_APRIORI, BLANK_DXE, SHRINK_DXE
+    global VERBOSE, KEEP_APRIORI, BLANK_DXE
     args = sys.argv[1:]
     drops = []
     donor = tree = None
@@ -490,7 +471,21 @@ def main():
             BLANK_DXE = True
             i += 1
         elif a == "--shrink-dxe":
-            SHRINK_DXE = True
+            print("--shrink-dxe is disabled: disproven by transplant-log "
+                  "flash tests 9-11.\n"
+                  "Any change to the FVMAIN_COMPACT size declarations is "
+                  "fatal on this firmware:\n"
+                  "  - FFS file size shrunk: the main-FV walk ends early and "
+                  "hides the trailing\n"
+                  "    files (setup OK, boot launch dead - tests 9/10)\n"
+                  "  - section shrunk, file size stock: no POST at all "
+                  "(test 11)\n"
+                  "A shorter stream 0xFF-padded inside the stock slot boots "
+                  "(probe1, blank), so the\n"
+                  "slot headroom from --dxe-blank is the insertion budget; "
+                  "nothing needs to shrink.",
+                  file=sys.stderr)
+            return 2
             i += 1
         elif a in ("-v", "--verbose"):
             verbose = True

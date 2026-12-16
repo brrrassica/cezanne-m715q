@@ -205,12 +205,14 @@ fails its structural check. It produced `roms/m715q-8m-v1.rom` and
 `-v2.rom`; see [`transplant-log.md`](transplant-log.md).
 
 For the 8 MiB recipe, `--dxe-blank` replaces each dropped DXE module with a
-same-size pad file (nothing moves), and `--shrink-dxe` declares the
-recompressed DXE section at its real size, leaving the freed bytes inside
-the stock-sized FFS file as 0xFF insertion budget. The shrink patches the
-GUID section size only: shortening the FFS file itself ends the main-FV
-walk early and hides every file stored after the DXE file (transplant-log
-flash tests 9–10).
+same-size pad file (nothing moves), and the recompressed DXE stream is
+0xFF-padded into its existing stock-size section slot. `--shrink-dxe` is
+gone: it refuses with the evidence. No size declaration of the compressed
+FVMAIN_COMPACT may change — a shortened FFS file ends the main-FV walk
+early and hides the files after the DXE file (flash test 10: setup OK,
+boot launch dead), and a shrunk section inside a stock-sized file does not
+even POST (flash test 11). Blanked modules free ~86 KB inside the stock
+slot instead, which is the insertion budget for stream growth.
 
 ## Documentation site
 

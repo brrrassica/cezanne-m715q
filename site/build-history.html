@@ -269,8 +269,8 @@
 <p>Two false alarms first. v0 was reflashed and verified (<code>a6571025…</code>, two read-backs) but "did not boot" — cause was the SOIC clip still attached: the board does not POST while the clip or programmer is on the chip. Rule: flash, then remove clip and programmer before power-on. All earlier hang results stand (those boots had the clip off).</p>
 <p><code>v1net-blank</code> (<code>4308cd60…</code>) = <code>v1net</code>'s four network modules (<code>TcpDxe</code>, <code>UefiPxeBcDxe</code>, <code>Ip4Dxe</code>, <code>Ip6Dxe</code>) replaced with same-size FFS pad files: 348 entries, every offset identical to v0, decoded DXE volume unchanged in size (<code>0x8fc010</code>), leading 44-byte pad intact. Write + two read-backs matched. <strong>Boot result: it boots.</strong> First v1-family image with modified DXE content that POSTs.</p>
 <p>This decides the open question from tests 6-7: module absence is harmless; the silent hang in every real-deletion image was the offset shift (files after the deleted region move, including the VBIOS/GOP file). The deletion strategy survives: deletions must preserve the layout of everything else.</p>
-<h3 id="shrinking-is-now-the-savings-mechanism">Shrinking is now the savings mechanism</h3>
-<p><code>--shrink-dxe</code> (new) stops padding the recompressed DXE body back to the stock slot and instead declares the real compressed size. <code>v1net-shrunk</code> (<code>09a3fee3…</code>): section 2,836,319 -&gt; 2,750,254 B (<strong>86,065 B freed</strong>) with the same four modules blanked. Byte-diff vs <code>v1net-blank</code>: 7 bytes (the file-header checksum plus the file and section size fields); the "freed" tail was already 0xFF. Because blanked modules are 0xFF-filled pads, they contribute almost nothing to the LZMA stream — so blank+shrink saves essentially what real deletion would, without moving a single file. This first version also shortened the FFS file header itself, which turned out to be fatal (flash test 10); the fixed recipe shrinks the section only.</p>
+<h3 id="shrinking-is-disproven-tests-911">Shrinking is disproven (tests 9–11)</h3>
+<p><code>--shrink-dxe</code> (new at the time) stops padding the recompressed DXE body back to the stock slot and instead declares the real compressed size. <code>v1net-shrunk</code> (<code>09a3fee3…</code>): section 2,836,319 -&gt; 2,750,254 B (<strong>86,065 B freed</strong>) with the same four modules blanked. Byte-diff vs <code>v1net-blank</code>: 7 bytes (the file-header checksum plus the file and section size fields); the "freed" tail was already 0xFF. Because blanked modules are 0xFF-filled pads, they contribute almost nothing to the LZMA stream — so blank+shrink saves essentially what real deletion would, without moving a single file. Flash tests 9–11 then killed every variant of this idea: a shortened FFS file size hides the files behind the DXE file (test 10), and a shrunk section inside a stock file does not even POST (test 11). The recipe went back to recompressing into the stock slot, 0xFF-padded — the slot's 86,065 B of headroom from blanking is the real insertion budget.</p>
 <h2 id="flash-test-9--shrunk-declarations-accepted-boot-to-os-fails-later">Flash test 9 — shrunk declarations accepted; boot-to-OS fails later</h2>
 <p><code>v1net-shrunk</code> (<code>09a3fee3…</code>) written, built-in verify passed and both read-backs matched. Boot result: <strong>video works, BIOS setup fully usable</strong> (<code>M11KT53A</code> main page correct), but letting it boot — or exiting setup, or force-booting from the boot menu — ends stuck on the Lenovo logo splash.</p>
 <p>This is a much later failure point than the <code>v1p</code>-family hang: display, setup and the splash all come from fully dispatched DXE and a running BDS, so the firmware accepts the shrunk section size declarations (86,065 B freed) and decompresses the identical decoded volume. The failure is downstream of BDS console init: no boot option succeeds and AMI BDS sits at the logo.</p>
@@ -279,7 +279,51 @@
 <h2 id="flash-test-10--root-cause-the-ffs-file-size-must-stay-stock">Flash test 10 — root cause: the FFS file size must stay stock</h2>
 <p>The live-USB result pinned the difference to those 7 header bytes. Enumerating the main FV (<code>0x187000</code>–<code>0x680000</code>) shows what they did: the FV walker stops at the first 0xFF-looking file header, and shortening the DXE file's FFS size made the walk stop inside the old file extent — at <code>0x47ab00</code> instead of past <code>0x4a5728</code>. Everything stored after the DXE LZMA file was silently hidden: a RAW file <code>a4e64d1b-0f44-4d2a-a2af-fdfa3606a07d</code> (0xabe B), four AMI RAW files <code>05ca01fd/01fe/0201/0202-0fc1-11dc-9011-00173153eba8</code> (4/16/8/4 KiB, power-of-two sizes — almost certainly CPU microcode patches), and a FREEFORM file <code>5c3db34c-75be-4641-b064-c6247abe1ff6</code> (0x9725 B). Setup kept working because DXE dispatch runs out of the decompressed inner volume; boot launch needs whichever of the hidden files AGESA/BDS consume from the outer FV.</p>
 <p>Fix (in <code>tools/gen1-build.py</code>): shrink the GUID section only. The FFS file header keeps its stock size, bytes and checksums; the freed 86,065 B stay inside the stock-sized file as 0xFF, ready to absorb future stream growth (the stock slot is the port build's insertion budget). <code>v1net-shrunk2</code> (<code>9f56c83a…</code>) therefore differs from the booting <code>v1net-blank</code> by <strong>exactly 3 bytes</strong> (the section size at <code>0x1db3d0</code>), its main-FV walk is complete (all 12 trailing entries, ending at the known bogus trailer), and its decoded volume is byte-identical to blank's.</p>
-<p>Flash: the first write attempt found no chip ("unknown SPI chip (RDID)" — the marginal SOIC-8 clip again). After reseating: write and built-in verify passed, and both independent read-backs match <code>9f56c83a…</code> byte-for-byte. Boot test: pending — clip off; SSD boot first, then a live USB.</p>
+<p>Flash: the first write attempt found no chip ("unknown SPI chip (RDID)" — the marginal SOIC-8 clip again). After reseating: write and built-in verify passed, and both independent read-backs match <code>9f56c83a…</code> byte-for-byte.</p>
+<h2 id="flash-test-11--stock-file-size--shrunk-section-no-post-at-all">Flash test 11 — stock file size + shrunk section: no POST at all</h2>
+<p><code>v1net-shrunk2</code> (<code>9f56c83a…</code>) flashed clean (built-in verify, both read-backs match), clip removed before power-on. Boot result: <strong>no POST at all</strong> — black screen, no numlock, fans at full tilt, identical on SSD and live USB power-on paths. This is worse than test 9, which at least reached setup.</p>
+<p>The three DXE variants now form a complete 2×2 on the two size declarations, with stream bytes and decoded volume byte-identical across all of them:</p>
+<table>
+<thead>
+<tr>
+<th>build</th>
+<th>FFS file size</th>
+<th>GUID section size</th>
+<th>result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>v0</code> / <code>probe1</code> / <code>v1net-blank</code></td>
+<td>stock</td>
+<td>stock</td>
+<td><strong>boots</strong></td>
+</tr>
+<tr>
+<td><code>v1net-shrunk</code> (test 9)</td>
+<td>shrunk</td>
+<td>shrunk</td>
+<td>video + setup OK, boot launch dead</td>
+</tr>
+<tr>
+<td><code>v1net-shrunk2</code> (test 11)</td>
+<td>stock</td>
+<td>shrunk</td>
+<td><strong>no POST</strong></td>
+</tr>
+<tr>
+<td>(implied: shorter stream, both stock)</td>
+<td>stock</td>
+<td>stock</td>
+<td>boots — <code>probe1</code>, <code>v1net-blank</code></td>
+</tr>
+</tbody>
+</table>
+<p>The only variable left is the file/section size <em>pair</em>: AMI's FVMAIN processor requires the section chain to exactly fill the FFS file. With a shrunk section inside a stock file, a "ghost" 0xFF region follows the declared section inside the file, the parse fails before decompression, and the board never reaches POST. Combined with test 10 (the FV walker must also reach the files behind the DXE file), the rule is:</p>
+<blockquote>
+<p><strong>No size declaration of the compressed FVMAIN_COMPACT may change.</strong> The only safe savings are content savings inside the stock slot: blank modules in place, recompress, 0xFF-pad to the stock size.</p>
+</blockquote>
+<p>Consequence for the port build: <code>--shrink-dxe</code> is disabled in <code>tools/gen1-build.py</code> (it refuses with this evidence), and the S2 candidate is built without it — blanked network modules free ~86 KB inside the stock slot, which is the budget for any stream growth.</p>
 
 </article>
 <section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
@@ -309,9 +353,10 @@
 <li class="lvl2"><a href="#flash-test-7--network-only-deletion-still-hangs">Flash test 7 — network-only deletion still hangs</a></li>
 <li class="lvl2"><a href="#programmer-reliability-note">Programmer reliability note</a></li>
 <li class="lvl2"><a href="#flash-test-8--pad-substitution-boots-the-hang-was-offset-shift">Flash test 8 — pad-substitution boots: the hang was offset shift</a></li>
-<li class="lvl3"><a href="#shrinking-is-now-the-savings-mechanism">Shrinking is now the savings mechanism</a></li>
+<li class="lvl3"><a href="#shrinking-is-disproven-tests-911">Shrinking is disproven (tests 9–11)</a></li>
 <li class="lvl2"><a href="#flash-test-9--shrunk-declarations-accepted-boot-to-os-fails-later">Flash test 9 — shrunk declarations accepted; boot-to-OS fails later</a></li>
 <li class="lvl2"><a href="#flash-test-10--root-cause-the-ffs-file-size-must-stay-stock">Flash test 10 — root cause: the FFS file size must stay stock</a></li>
+<li class="lvl2"><a href="#flash-test-11--stock-file-size--shrunk-section-no-post-at-all">Flash test 11 — stock file size + shrunk section: no POST at all</a></li>
 </ul></nav>
 </div>
 <footer class="footer">

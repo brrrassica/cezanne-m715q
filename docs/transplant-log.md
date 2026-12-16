@@ -368,18 +368,21 @@ the silent hang in every real-deletion image was the offset shift (files
 after the deleted region move, including the VBIOS/GOP file). The deletion
 strategy survives: deletions must preserve the layout of everything else.
 
-### Shrinking is now the savings mechanism
+### Shrinking is disproven (tests 9–11)
 
-`--shrink-dxe` (new) stops padding the recompressed DXE body back to the
-stock slot and instead declares the real compressed size. `v1net-shrunk`
-(`09a3fee3…`): section 2,836,319 -> 2,750,254 B (**86,065 B freed**) with the
-same four modules blanked. Byte-diff vs `v1net-blank`: 7 bytes (the
-file-header checksum plus the file and section size fields); the "freed"
-tail was already 0xFF. Because blanked modules are 0xFF-filled pads, they
-contribute almost nothing to the LZMA stream — so blank+shrink saves
-essentially what real deletion would, without moving a single file. This
-first version also shortened the FFS file header itself, which turned out
-to be fatal (flash test 10); the fixed recipe shrinks the section only.
+`--shrink-dxe` (new at the time) stops padding the recompressed DXE body
+back to the stock slot and instead declares the real compressed size.
+`v1net-shrunk` (`09a3fee3…`): section 2,836,319 -> 2,750,254 B (**86,065 B
+freed**) with the same four modules blanked. Byte-diff vs `v1net-blank`:
+7 bytes (the file-header checksum plus the file and section size fields);
+the "freed" tail was already 0xFF. Because blanked modules are 0xFF-filled
+pads, they contribute almost nothing to the LZMA stream — so blank+shrink
+saves essentially what real deletion would, without moving a single file.
+Flash tests 9–11 then killed every variant of this idea: a shortened FFS
+file size hides the files behind the DXE file (test 10), and a shrunk
+section inside a stock file does not even POST (test 11). The recipe went
+back to recompressing into the stock slot, 0xFF-padded — the slot's
+86,065 B of headroom from blanking is the real insertion budget.
 
 ## Flash test 9 — shrunk declarations accepted; boot-to-OS fails later
 
@@ -438,4 +441,38 @@ its decoded volume is byte-identical to blank's.
 Flash: the first write attempt found no chip ("unknown SPI chip (RDID)" —
 the marginal SOIC-8 clip again). After reseating: write and built-in verify
 passed, and both independent read-backs match `9f56c83a…` byte-for-byte.
-Boot test: pending — clip off; SSD boot first, then a live USB.
+
+## Flash test 11 — stock file size + shrunk section: no POST at all
+
+`v1net-shrunk2` (`9f56c83a…`) flashed clean (built-in verify, both
+read-backs match), clip removed before power-on. Boot result: **no POST at
+all** — black screen, no numlock, fans at full tilt, identical on SSD and
+live USB power-on paths. This is worse than test 9, which at least reached
+setup.
+
+The three DXE variants now form a complete 2×2 on the two size
+declarations, with stream bytes and decoded volume byte-identical across
+all of them:
+
+| build | FFS file size | GUID section size | result |
+| --- | --- | --- | --- |
+| `v0` / `probe1` / `v1net-blank` | stock | stock | **boots** |
+| `v1net-shrunk` (test 9) | shrunk | shrunk | video + setup OK, boot launch dead |
+| `v1net-shrunk2` (test 11) | stock | shrunk | **no POST** |
+| (implied: shorter stream, both stock) | stock | stock | boots — `probe1`, `v1net-blank` |
+
+The only variable left is the file/section size *pair*: AMI's FVMAIN
+processor requires the section chain to exactly fill the FFS file. With a
+shrunk section inside a stock file, a "ghost" 0xFF region follows the
+declared section inside the file, the parse fails before decompression,
+and the board never reaches POST. Combined with test 10 (the FV walker
+must also reach the files behind the DXE file), the rule is:
+
+> **No size declaration of the compressed FVMAIN_COMPACT may change.**
+> The only safe savings are content savings inside the stock slot:
+> blank modules in place, recompress, 0xFF-pad to the stock size.
+
+Consequence for the port build: `--shrink-dxe` is disabled in
+`tools/gen1-build.py` (it refuses with this evidence), and the S2
+candidate is built without it — blanked network modules free ~86 KB inside
+the stock slot, which is the budget for any stream growth.
