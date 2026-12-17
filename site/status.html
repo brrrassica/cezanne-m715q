@@ -237,7 +237,7 @@
 <tr>
 <td><code>8m-v1net-s2dinert</code></td>
 <td>control: = <code>s2dual</code> with every insert's PEI depex rewritten in place to an unsatisfiable same-size expression (<code>--v9-inert</code>); files present, never dispatched</td>
-<td>total diff vs <code>s2dual</code> = 626 bytes, all inside the 11 depex payloads; file table/layout identical; depex parses <code>PUSH(FF…)×N AND×(N−1) END</code>; decoded DXE/VTF/main-FV walk unchanged; flashing next</td>
+<td>total diff vs <code>s2dual</code> = 626 bytes, all inside the 11 depex payloads; file table/layout identical; depex parses <code>PUSH(FF…)×N AND×(N−1) END</code>; decoded DXE/VTF/main-FV walk unchanged; flashed and read back byte-identical (built-in verify + 3 clean reads; one intermediate read glitched a 2,804-byte <code>0x50350c–0x503fff</code> span 0xFF→0x00 — read-side, not write; clip contact history), <strong>boot test pending</strong></td>
 </tr>
 </tbody>
 </table>
