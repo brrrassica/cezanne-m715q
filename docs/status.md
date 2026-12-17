@@ -10,13 +10,14 @@ video and boots the OS, while `s2dual` (same files, only the depex
 different) does not POST. Insert mechanics are 100% valid and tests
 12–13's failure was **V9 dispatch**, not headers or the V1 handoff. The
 port continues by depex/sequence control (`8m-v1net-s2nobra`,
-`8c768aa3…`, is bisection rung 1). Separately, the OS-flashing blocker
-is identified and removed: `AmdSpiRomProtectDxe` clears
-`SpiHostAccessRomEn` at ReadyToBoot, locking the host out of the SPI
-ROM from the OS (`flashrom -p internal`: chipset found, no chip); the
-host cannot flip the bit back; blanking that module (`8m-v1net-nospi`,
-`c37e135b…`) is the next clip flash and, if it boots, unlocks
-clip-free flashing for the whole bisection campaign. Blank-in-place +
+`8c768aa3…`, is bisection rung 1). Separately, **OS flashing is now
+unlocked**: the runtime SPI lockdown (`SpiHostAccessRomEn=0`, unfixable
+from the host) was armed by `AmdSpiRomProtectDxe`'s ReadyToBoot
+callback; blanking that module (`8m-v1net-nospi`, `c37e135b…` — boots
+to OS) leaves `CNTRL0` bits 22/23 = 1 at runtime and
+`flashrom -p internal` reads the chip, so images are now flashed from
+the running OS and the clip is only for recovering a no-POST candidate.
+Blank-in-place +
 recompress into the stock slot remains the only validated modification
 recipe (shrinking disproven, tests 9–11). Serial console is shelved,
 the A8-9600 stays eliminated, the board does not POST with clip
@@ -71,7 +72,7 @@ the compressed FVMAIN_COMPACT may change (tests 9–11); the 16 MiB
 | `8m-v1net-s2` | S2 port candidate: Gen 1 skeleton + V9 PEI closure (`--v9-insert` from the 2400GE donor), four network DXE modules blanked, recompressed into the stock slot — **no shrink**; diff vs `8m-v1net-blank` confined to the PEI FV | PEI: V1 `AmdProcessorInitPeim` out, 11 V9/BR modules in, 718 KB pad left, VTF at `0x7fef38` (stock); main-FV walk complete; decoded DXE volume identical to blank; flashed and read back byte-identical; **no POST** (test 12: same signature as test 11 — the PEI change alone kills it before video) |
 | `8m-v1net-s2dual` | discriminator: both stacks — V1 AGESA PEIMs kept (`--v9-keep-v1`), V9 closure inserted alongside; V1 trains memory as stock, V9 rides along | 96 PEI files, both `AmdProcessorInitPeim` (400,898 B) and `AmdMemCzPei` (299,052 B) present, 317 KB pad, VTF stock; DXE identical to blank; flashed and read back byte-identical; **no POST, identical signature** (test 13 — with V1 training untouched, "V9 can't train BR" and "V1 handoff" are out; only walker-death or V9 dispatch-crash remain) |
 | `8m-v1net-s2dinert` | control: = `s2dual` with every insert's PEI depex rewritten in place to an unsatisfiable same-size expression (`--v9-inert`); files present, never dispatched | total diff vs `s2dual` = 626 bytes, all inside the 11 depex payloads; file table/layout identical; depex parses `PUSH(FF…)×N AND×(N−1) END`; decoded DXE/VTF/main-FV walk unchanged; flashed and read back byte-identical (built-in verify + 3 clean reads; one intermediate read glitched a 2,804-byte `0x50350c–0x503fff` span 0xFF→0x00 — read-side, not write; clip contact history), **BOOTS TO OS** (test 14: POST, video, full OS boot — first image with PEI inserts ever to boot; `s2dual`/`s2dinert` differ by exactly 626 depex bytes with opposite outcomes ⇒ insert mechanics 100% valid AND tests 12–13's no-POST was **V9 dispatch**) |
-| `8m-v1net-nospi` | OS-flash unlock: = `v1net-blank` + `AmdSpiRomProtectDxe` blanked in place (the ReadyToBoot callback that clears `SpiAccessMacRomEn|SpiHostAccessRomEn` in FCH `SPI_Cntrl0`, locking the host out of the ROM at runtime) | disassembly-confirmed sole arming path (census over 347 DXE + 96 PEI modules; FchDxe/FchSmmInit/AmdAgesaDxeDriver hits are the shared FCH LPC-window library, not CNTRL0); not in DXE apriori, nothing depends on its outputs; decoded-DXE diff vs `v1net-blank` = exactly the 5,890 B module file → pad; `c37e135b…`, **next clip flash** |
+| `8m-v1net-nospi` | OS-flash unlock: = `v1net-blank` + `AmdSpiRomProtectDxe` blanked in place (the ReadyToBoot callback that clears `SpiAccessMacRomEn|SpiHostAccessRomEn` in FCH `SPI_Cntrl0`, locking the host out of the ROM at runtime) | **BOOTS TO OS; internal flashing UNLOCKED** — runtime `CNTRL0=0x0fc82105` (bits 22/23 = 1, was `0x0f082105`), PRRs still 0; `flashrom -p internal` finds the W25Q64.W and reads back (hash `af0c5b9a…`, diff vs flashed image confined to the runtime-NV regions); sole-arming-path census confirmed on hardware; `c37e135b…` |
 | `8m-v1net-s2nobra` | bisection rung 1: = `s2dual` with ONLY the two pass-1 Bristol Ridge modules depex-neutralised (`--v9-inert "SmBrPei|SocAm4BrPei"`) — 9 inserts keep donor depex | diff vs `s2dual` = 32 bytes, both 16-byte spans inside exactly those two depex payloads; predicted eligible set after the cascade: `AmdNbioSmuV8Pei`, `AmdNbioSmuV9Pei`, `AmdSocAm4SmPei`; `8c768aa3…`, **pending** (to be flashed from the OS once `v1net-nospi` unlocks internal flashing) |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
@@ -122,20 +123,20 @@ Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 
 In order:
 
-1. Boot-test `8m-v1net-nospi` (`c37e135b…`) — ONE clip cycle, then
-   power on. It is the booting `v1net-blank` plus `AmdSpiRomProtectDxe`
-   blanked (the ReadyToBoot SPI-lockdown armer). Boots → verify from the
-   running OS that `SPI_Cntrl0` now has `SpiHostAccessRomEn=1` and
-   `flashrom -p internal` finds the chip and reads back the image hash —
-   from then on, flashing is clip-free (clips only for recovery). No
-   POST → the module does something else load-bearing; restore and
-   investigate the second armer candidates (`FchSmmInit`, `SmiFlash`,
-   `FlashDriverSmm`, PSP).
-2. With OS flashing working: flash `8m-v1net-s2nobra` (`8c768aa3…`) from
-   the OS and boot-test it — bisection rung 1 of the V9 dispatch
-   killers (only the two pass-1 Bristol Ridge modules inerted).
-   Boots → the BR pair or its cascade was the killer; a plausible port
-   configuration may already exist. No POST → the killer is among the
+1. **DONE (2026-12-17).** `8m-v1net-nospi` (`c37e135b…`) clip-flashed,
+   boots to OS, and the unlock verified from the running OS:
+   `CNTRL0 = 0x0fc82105` (bits 22/23 = 1; armed was `0x0f082105`), PRRs
+   still zero, `flashrom -p internal` finds the W25Q64.W and reads back
+   stably (two reads, `af0c5b9a…`; diff vs the flashed image confined to
+   NVAR store #1 and the tail below the main FV — runtime variable
+   writes only, same regions as the pre-flash baseline). The clip is now
+   a recovery tool, not the primary tool.
+2. Flash `8m-v1net-s2nobra` (`8c768aa3…`) **from the running OS**
+   (`flashrom -p internal:laptop=this_is_not_a_laptop -w`) and reboot —
+   bisection rung 1 of the V9 dispatch killers (only the two pass-1
+   Bristol Ridge modules inerted). Boots → the BR pair or its cascade
+   was the killer; a plausible port configuration may already exist.
+   No POST → the killer is among the
    SMU/Soc trio the rung leaves dispatchable; continue per-module depex
    surgery (`--v9-inert REGEX` per build). Any no-POST is now recovered
    by OS-flashing `v1net-nospi` back — no clip.
@@ -176,8 +177,10 @@ hashes of `v1`–`v7`; the `power-cap.sh` dispatch.
 **Proven on hardware:** the Gen 1 mule reaches UEFI setup with an A6-8570E
 (35 W Bristol Ridge) and boots `8m-v0` (stock control), `8m-probe1`
 (recompressed DXE), `8m-v1net-blank` (four network modules blanked in
-place) and `8m-v1net-s2dinert` (11 V9 PEI files inserted, depex
-neutralised — **boots all the way to the OS**, test 14), so board,
+place), `8m-v1net-s2dinert` (11 V9 PEI files inserted, depex
+neutralised — **boots all the way to the OS**, test 14) and
+`8m-v1net-nospi` (`AmdSpiRomProtectDxe` blanked — boots to OS with
+internal SPI access unlocked), so board,
 socket, RAM, video, external flashing and recovery are functional, DXE
 module absence is harmless when no file moves, and inserted PEI files
 with satisfiable-looking headers are accepted by the AMI PEI walker.

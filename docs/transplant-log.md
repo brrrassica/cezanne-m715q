@@ -716,3 +716,19 @@ kernel, lockdown `none`, flashrom 1.4.0 installed):
 | boots, `SpiHostAccessRomEn=1` at runtime, internal flashrom finds chip | OS flashing unlocked: from here on, clips only for recovery; `s2nobra` flashes from the OS |
 | boots, but bits still 0 | a second armer exists (PSP or an SMM module) — next census: disassemble `FchSmmInit`/`SmiFlash`/`FlashDriverSmm` BAR sites |
 | no POST | the module does something else load-bearing at ReadyToBoot — restore, rethink |
+
+**Outcome (2026-12-17): row 1.** Clip-flashed (`c37e135b…`, two
+independent external read-backs), boots to OS, and from the running OS:
+`CNTRL0 = 0x0fc82105` — bits 22/23 **set** (armed was `0x0f082105`),
+PRRs still zero; `flashrom -p internal` finds the W25Q64.W and reads
+back stably (`af0c5b9a…`; diff vs the flashed image confined to NVAR
+store #1 and the 12 KiB tail below the main FV — runtime variable
+writes only). The census-based single-arming-path conclusion is
+confirmed on hardware. **Internal flashing is the primary path from
+here on**; the clip is a recovery tool for candidates that no-POST.
+(Operational notes: flashrom flags the SMBIOS "unknown laptop"
+false-positive on this Tiny desktop — pass
+`-p internal:laptop=this_is_not_a_laptop`; the pre-flash baseline read
+with a worn clip produced ~300 KB of flaky-contact noise, replaced
+clip gave byte-exact repeats; a freshly launched YAFFlasher GUI held
+the CH341 and had to be closed.)
