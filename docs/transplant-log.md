@@ -732,3 +732,32 @@ false-positive on this Tiny desktop — pass
 with a worn clip produced ~300 KB of flaky-contact noise, replaced
 clip gave byte-exact repeats; a freshly launched YAFFlasher GUI held
 the CH341 and had to be closed.)
+
+## Test 15 — `8m-v1net-s2nobra` (`8c768aa3…`): BOOTS TO OS (2026-12-17)
+
+Flashed **from the running OS** (`flashrom -p
+internal:laptop=this_is_not_a_laptop -w /tmp/s2nobra.rom`; erase/write
++ flashrom verify, independent internal read-back byte-exact) — the
+first OS-side flash of the campaign, no clip involved. Rebooted:
+POST, video, full OS boot.
+
+**Bisection rung 1 answered: the two pass-1 Bristol Ridge modules
+(`AmdCpmSocAm4SmBrPei`, `AmdSocAm4BrPei`) were the V9 dispatch killer.**
+With only those two depex-inerted, the mixed-AGESA PEI (V1 stack + 9
+donor depex inserts) boots; per the depex audit the remaining eligible
+V9 set is `AmdNbioSmuV8Pei`, `AmdNbioSmuV9Pei`, `AmdSocAm4SmPei`
+(`AmdMemCzPei` blocked — its PPI `cf9f89c0` has no other producer once
+the BR pair is inert). Dispatch of the trio is not directly observable
+without serial; the discriminating fact (inert BR pair → boot) stands.
+
+**Caught:** `s2nobra` was built before the nospi discovery and still
+contains `AmdSpiRomProtectDxe`, so this boot **re-locked** the arbiter
+(`CNTRL0 = 0x0f082105`, bits 22/23 = 0; internal flashrom refuses) —
+second on-hardware confirmation that the module is the armer, and the
+reason every future candidate recipe includes
+`--drop AmdSpiRomProtectDxe`. Built
+`8m-v1net-s2nobra-nospi` (`7a649ece…`; decoded-DXE diff vs `s2nobra` =
+exactly the 5,890 B module span → pad, PEI insert region
+byte-identical) to take over with one clip cycle; from then on the
+bisection/port loop is OS-flash → reboot → iterate, clip only for
+no-POST recovery.

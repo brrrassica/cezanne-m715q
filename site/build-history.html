@@ -458,6 +458,13 @@ and  DWORD PTR [rsi], 0xff3fffff   ; clears SpiAccessMacRomEn|SpiHostAccessRomEn
 </tbody>
 </table>
 <p><strong>Outcome (2026-12-17): row 1.</strong> Clip-flashed (<code>c37e135b…</code>, two independent external read-backs), boots to OS, and from the running OS: <code>CNTRL0 = 0x0fc82105</code> — bits 22/23 <strong>set</strong> (armed was <code>0x0f082105</code>), PRRs still zero; <code>flashrom -p internal</code> finds the W25Q64.W and reads back stably (<code>af0c5b9a…</code>; diff vs the flashed image confined to NVAR store #1 and the 12 KiB tail below the main FV — runtime variable writes only). The census-based single-arming-path conclusion is confirmed on hardware. <strong>Internal flashing is the primary path from here on</strong>; the clip is a recovery tool for candidates that no-POST. (Operational notes: flashrom flags the SMBIOS "unknown laptop" false-positive on this Tiny desktop — pass <code>-p internal:laptop=this_is_not_a_laptop</code>; the pre-flash baseline read with a worn clip produced ~300 KB of flaky-contact noise, replaced clip gave byte-exact repeats; a freshly launched YAFFlasher GUI held the CH341 and had to be closed.)</p>
+<h2 id="test-15--8m-v1net-s2nobra-8c768aa3-boots-to-os-2026-12-17">Test 15 — <code>8m-v1net-s2nobra</code> (<code>8c768aa3…</code>): BOOTS TO OS (2026-12-17)</h2>
+<p>Flashed <strong>from the running OS</strong> (<code>flashrom -p internal:laptop=this_is_not_a_laptop -w /tmp/s2nobra.rom</code>; erase/write</p>
+<ul>
+<li>flashrom verify, independent internal read-back byte-exact) — the first OS-side flash of the campaign, no clip involved. Rebooted: POST, video, full OS boot.</li>
+</ul>
+<p><strong>Bisection rung 1 answered: the two pass-1 Bristol Ridge modules (<code>AmdCpmSocAm4SmBrPei</code>, <code>AmdSocAm4BrPei</code>) were the V9 dispatch killer.</strong> With only those two depex-inerted, the mixed-AGESA PEI (V1 stack + 9 donor depex inserts) boots; per the depex audit the remaining eligible V9 set is <code>AmdNbioSmuV8Pei</code>, <code>AmdNbioSmuV9Pei</code>, <code>AmdSocAm4SmPei</code> (<code>AmdMemCzPei</code> blocked — its PPI <code>cf9f89c0</code> has no other producer once the BR pair is inert). Dispatch of the trio is not directly observable without serial; the discriminating fact (inert BR pair → boot) stands.</p>
+<p><strong>Caught:</strong> <code>s2nobra</code> was built before the nospi discovery and still contains <code>AmdSpiRomProtectDxe</code>, so this boot <strong>re-locked</strong> the arbiter (<code>CNTRL0 = 0x0f082105</code>, bits 22/23 = 0; internal flashrom refuses) — second on-hardware confirmation that the module is the armer, and the reason every future candidate recipe includes <code>--drop AmdSpiRomProtectDxe</code>. Built <code>8m-v1net-s2nobra-nospi</code> (<code>7a649ece…</code>; decoded-DXE diff vs <code>s2nobra</code> = exactly the 5,890 B module span → pad, PEI insert region byte-identical) to take over with one clip cycle; from then on the bisection/port loop is OS-flash → reboot → iterate, clip only for no-POST recovery.</p>
 
 </article>
 <section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
@@ -497,6 +504,7 @@ and  DWORD PTR [rsi], 0xff3fffff   ; clears SpiAccessMacRomEn|SpiHostAccessRomEn
 <li class="lvl2"><a href="#control-build--s2dinert-identical-layout-undispatchable-inserts">Control build — s2dinert: identical layout, undispatchable inserts</a></li>
 <li class="lvl2"><a href="#flash-test-14--s2dinert-inserts-present-undispatchable-boots-to-os">Flash test 14 — s2dinert (inserts present, undispatchable): BOOTS TO OS</a></li>
 <li class="lvl2"><a href="#os-flashing-campaign--the-blocker-is-amdspiromprotectdxe">OS flashing campaign — the blocker is AmdSpiRomProtectDxe</a></li>
+<li class="lvl2"><a href="#test-15--8m-v1net-s2nobra-8c768aa3-boots-to-os-2026-12-17">Test 15 — 8m-v1net-s2nobra (8c768aa3…): BOOTS TO OS (2026-12-17)</a></li>
 </ul></nav>
 </div>
 <footer class="footer">
