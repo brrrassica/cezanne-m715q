@@ -194,6 +194,15 @@ absolute address. The nested LZMA DXE volume is dropped-and-repacked in
 both modes and recompressed into its existing slot. Everything else is
 copied byte-for-byte.
 
+`--v9-keep-v1` keeps the stock V1 AGESA PEIMs alongside the insert, and
+`--v9-inert` rewrites each inserted module's PEI depex to an
+unsatisfiable expression of the same byte length — the files stay in the
+FV with native-shaped headers and sections but can never be dispatched
+(the `8m-v1net-s2dinert` mechanics-vs-dispatch control). Inserted
+headers are verified against native conventions by
+`tools/ffs-audit-headers.py`; depex satisfiability (PPI producers) is
+analysed by `tools/ffs-audit-depex.py`.
+
 The builder is pad-aware where `fv-validate.py` is not, and it adjusts
 new FFS headers to AMI's checksum convention (header sum `0xA2`, not
 EDK2's `0x00`). Repacking keeps every in-volume pad file verbatim (the

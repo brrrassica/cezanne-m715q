@@ -106,7 +106,15 @@ modules needed for Matisse/Cezanne.
   DXE FV is compressed (so inserted DXE modules cost ~⅓).
 - Pro: the board-specific drivers stay.
 - Con: the Gen 1 PEI/DXE framework must satisfy the V9 modules'
-  PPI/protocol dependencies. This is the architectural risk.
+  PPI/protocol dependencies. This is the architectural risk — and it
+  materialised: transplant-log tests 12–13 (V9 replacing V1, and V9
+  inserted alongside V1) do not POST, and the depex cross-reference
+  (transplant-log "PEI insert header audit") shows the Gen 1 PEI
+  *satisfies* the inserted modules' dependencies — 8 of 11 inserts,
+  including the 299 KB `AmdMemCzPei`, are dispatchable on the Gen 1
+  skeleton. The risk is not missing dependencies but **unwanted
+  dispatch**: V9 code running on top of the V1 stack. The
+  `8m-v1net-s2dinert` control (depex-neutralised inserts) tests this.
 
 ### Decision
 

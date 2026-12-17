@@ -329,6 +329,88 @@
 <p>Boot result with the A6-8570E: <strong>no POST at all</strong> — black screen, no numlock, fans full tilt, same signature as test 11. The DXE side of this image is byte-identical to the booting <code>v1net-blank</code> and the main FV is untouched, so the PEI change alone kills the boot before any video — consistent with "memory never gets trained" (no training → no POST, full fans, nothing else).</p>
 <p>Not yet separated by this test: (a) the V9 modules crash the Gen 1 PEI dispatcher or runtime when present; (b) the V9 closure needs V9 framework/board PPIs the Gen 1 PEI lacks; (c) the V9 closure cannot train the 8570E at all (the 2400GE donor's Bristol Ridge support is unverified — the <code>Br</code> modules may be vestigial); (d) the inserted files are not dispatchable in the Gen 1 PEI (header checksum convention, DEPEX); (e) the Gen 1 APCB does not satisfy the V9 memory init (APCB format changed across AGESA generations).</p>
 <p>Discriminator build <code>8m-v1net-s2dual</code> (<code>fe991641…</code>): both stacks in one PEI FV (<code>--v9-keep-v1</code>). V1 keeps training memory exactly as stock, the V9 closure rides along. If it boots, V9 presence is harmless on the Gen 1 PEI and the failure is in the V1-removal/handoff; if it does not POST, V9 presence alone is fatal and the 8 MiB mixed-AGESA route is dead without serial visibility — the 16 MiB chip swap with a full V9 image becomes the only path.</p>
+<h2 id="flash-test-13--s2dual-v1-kept-v9-inserted-no-post-identical">Flash test 13 — s2dual (V1 kept, V9 inserted): no POST, identical</h2>
+<p><code>8m-v1net-s2dual</code> (<code>fe991641…</code>) flashed clean (built-in verify, both read-backs match), clip off before power-on. Boot result with the A6-8570E: <strong>no POST at all</strong> — identical signature to tests 11 and 12 (black screen, no numlock, fans full tilt).</p>
+<p>This is a sharper negative than test 12: the PEI FV of <code>s2dual</code> contains the <em>stock</em> V1 AGESA in its stock positions — <code>AmdProcessorInitPeim</code> (400,898 B) still trains memory exactly as in the booting <code>8m-v1net-blank</code>, every stock PEIM including <code>DxeIpl</code> sits at its stock offset <em>before</em> the first insert (<code>0x741c20</code>), and the DXE side is byte-identical to the booting blank. So "V9 cannot train Bristol Ridge" (c) and "V1 removal breaks the handoff" are both out: the failure happens with V1 memory training untouched. What remains: either the FV walker dies on the inserted files themselves, or the V9 modules <em>dispatch</em> on the Gen 1 PEI and crash at runtime.</p>
+<h2 id="pei-insert-header-audit--the-inserted-files-are-structurally-native">PEI insert header audit — the inserted files are structurally native</h2>
+<p>Zero-cost static audit before the next flash (<code>tools/ffs-audit-headers.py</code>, <code>tools/ffs-audit-depex.py</code>), comparing the 11 inserted files in <code>s2dual</code> against all 87 native v0 PEI FV files:</p>
+<table>
+<thead>
+<tr>
+<th>check</th>
+<th>v0 native (87)</th>
+<th>inserted (11)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>state byte</td>
+<td>0xF8 (87/87)</td>
+<td>0xF8 (11/11)</td>
+</tr>
+<tr>
+<td>attributes</td>
+<td>0x00 (83), 0x08/0x0C/0x20 outliers</td>
+<td>0x00</td>
+</tr>
+<tr>
+<td>file checksum byte</td>
+<td>0xAA</td>
+<td>0xAA</td>
+</tr>
+<tr>
+<td>sum8(24 B header)</td>
+<td>0xA2 (87/87)</td>
+<td>0xA2 (11/11)</td>
+</tr>
+<tr>
+<td>EDK2 sum−state−fcsum</td>
+<td>0x00 (87/87)</td>
+<td>0x00 (11/11)</td>
+</tr>
+<tr>
+<td>section sequence</td>
+<td><code>DEPEX,TE,UI,Ver</code> (66/73 PEIMs)</td>
+<td><code>DEPEX,TE,UI,Ver</code> (11/11)</td>
+</tr>
+<tr>
+<td>chain fills file exactly</td>
+<td>yes (real files)</td>
+<td>yes (slack 0)</td>
+</tr>
+</tbody>
+</table>
+<p>The 0xA2 patch in <code>build_pei()</code> is correct: a header with state 0xF8 and file checksum 0xAA that sums to 0xA2 over all 24 bytes satisfies EDK2's <code>VerifyHeaderChecksum</code> (<code>sum8 − state − fcsum ≡ 0</code>), which is exactly the native convention. The donor modules use TE images (section type 0x12), as do the native PEIMs. Alignment, the leading 44 B ext-header pad, the rebuilt trailing pad (native-shaped), apriori, PeiCore and DxeIpl are all untouched. <strong>"AMI aborts the PEI walk at the first structurally alien file" is now essentially dead</strong>: the inserted files are byte-convention-identical to native ones, and every stock PEIM sits before them — a skip-and-continue walker would have booted.</p>
+<p>What the audit <em>did</em> find, in the depex cross-reference:</p>
+<ul>
+<li>Every insert's DEPEX is preserved from the donor, and all of them push <code>01f34d25-4de2-23ad-3ff3-36353ff323f1</code> — a PPI that all 73 native PEIMs also depend on with no in-FV body producer (it is installed by the SEC/PEI-core handoff, outside the FV). The stock image boots, so this PPI is available in the <strong>first</strong> dispatch pass.</li>
+<li><code>AmdCpmSocAm4SmBrPei</code> and <code>AmdSocAm4BrPei</code> depend on <em>nothing else</em> (<code>PUSH 01f34d25, END</code>) — they are dispatch-eligible in pass 1.</li>
+<li>Every other V9 depex GUID has <strong>zero occurrences</strong> anywhere in the v0 PEI FV — but all of them are produced <em>within the insert set itself</em> (e.g. <code>cf9f89c0</code> by <code>AmdSocAm4BrPei</code>, <code>a1192fdd</code> by <code>AmdSocAm4SmPei</code>). A corrected producer-only verdict (<code>tools/ffs-audit-depex.py</code> — the first cut wrongly counted a module's own depex as its producer): <strong>8 of 11 inserts are dispatchable on <code>s2dual</code>, including <code>AmdMemCzPei</code> itself</strong> (its 6 V9-only PPI deps are all produced by other inserted modules), plus <code>AmdNbioSmuV8/9Pei</code> and <code>AmdSocAm4SmPei</code>. Blocked: <code>AmdMemAm4Pei</code> (<code>977f787b</code>), <code>AmdMemRestorePei</code> (<code>d030fc8c</code>), <code>AmdMemoryHobInfoPeim</code> (<code>f9c1ef1c</code>), <code>AmdNbioSmuV10Pei</code> (<code>c3902c7a</code>).</li>
+<li>Wrinkle recorded: the donor tree contains two <code>AmdMemoryHobInfoPeim</code>-named files with different GUIDs; the one whose GUID matches v0's stock module was skipped (stock copy kept), the other (4,256 B, presumably a recovery-FV copy) was inserted. For the eventual port, insert-set selection should dedupe by name and prefer the donor's main-FV copy.</li>
+</ul>
+<p>So the surviving explanation for tests 12–13: <strong>the V9 modules whose depex the Gen 1 PEI can satisfy — starting with the two pass-1 Bristol Ridge CPM/SOC modules — do dispatch, and at least one of them is fatal on this board.</strong> That is a <em>dispatch</em> problem, not a header/mechanics problem.</p>
+<h2 id="control-build--s2dinert-identical-layout-undispatchable-inserts">Control build — s2dinert: identical layout, undispatchable inserts</h2>
+<p><code>8m-v1net-s2dinert</code> (<code>5b2ac26d…</code>) = <code>s2dual</code> with one change: every inserted module's PEI DEPEX payload is rewritten in place (<code>--v9-inert</code>) to <code>PUSH &lt;never-installed GUID&gt;</code> ANDed with itself, then <code>END</code> — same section byte length (native depex payloads here are 18+18k B, so the grammar stays exact), same file size, same FV layout. The files remain in the FV with native-looking headers and sections but can never be dispatched.</p>
+<p>Verified: PEI file table identical to <code>s2dual</code> (96 files, same offsets/sizes/GUIDs); the total diff vs <code>s2dual</code> is 626 bytes and every differing byte is inside one of the 11 depex payloads; each new depex parses as <code>PUSH(FF…)×N AND×(N−1) END</code>; decoded DXE volume still identical to blank's; main-FV walk complete; VTF stock.</p>
+<p>This is the decisive mechanics-vs-dispatch control:</p>
+<table>
+<thead>
+<tr>
+<th><code>s2dinert</code> boot result</th>
+<th>conclusion</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>boots</td>
+<td>insert mechanics 100% valid AND the no-POST is V9 <em>dispatch</em> — the port then needs depex/sequence control of the V9 modules, not different plumbing</td>
+</tr>
+<tr>
+<td>no POST</td>
+<td>the mere presence of these byte-native files is fatal — a walker/anti-tamper behaviour outside the audited conventions; next control would be same-size pad files at the same offsets</td>
+</tr>
+</tbody>
+</table>
 
 </article>
 <section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
@@ -363,6 +445,9 @@
 <li class="lvl2"><a href="#flash-test-10--root-cause-the-ffs-file-size-must-stay-stock">Flash test 10 — root cause: the FFS file size must stay stock</a></li>
 <li class="lvl2"><a href="#flash-test-11--stock-file-size--shrunk-section-no-post-at-all">Flash test 11 — stock file size + shrunk section: no POST at all</a></li>
 <li class="lvl2"><a href="#flash-test-12--s2-v9-closure-replacing-v1-no-post-at-all">Flash test 12 — S2 (V9 closure replacing V1): no POST at all</a></li>
+<li class="lvl2"><a href="#flash-test-13--s2dual-v1-kept-v9-inserted-no-post-identical">Flash test 13 — s2dual (V1 kept, V9 inserted): no POST, identical</a></li>
+<li class="lvl2"><a href="#pei-insert-header-audit--the-inserted-files-are-structurally-native">PEI insert header audit — the inserted files are structurally native</a></li>
+<li class="lvl2"><a href="#control-build--s2dinert-identical-layout-undispatchable-inserts">Control build — s2dinert: identical layout, undispatchable inserts</a></li>
 </ul></nav>
 </div>
 <footer class="footer">

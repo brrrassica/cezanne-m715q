@@ -13,6 +13,11 @@ Steps:
      --v9-keep-v1 keeps the V1 AGESA PEIMs alongside the insert (both
      stacks in one PEI FV; the discriminator build for a mixed-AGESA
      no-POST).
+     --v9-inert rewrites each insert's PEI depex to an unsatisfiable
+     same-size expression, so the files stay in place (native headers,
+     native section shape, VTF/offsets untouched) but can never be
+     dispatched - the control that separates insert mechanics from V9
+     dispatch behaviour.
      Without it, dropped files become same-size FFS pad files (no layout
      change at all).
   2. Nested DXE FV (LZMA inside the main FV): drop matching modules,
@@ -51,6 +56,34 @@ PEI_FV_BASE = 0x680000
 PEI_FV_LEN = 0x180000
 MAIN_FV_BASE = 0x187000
 V1_AGESA_PEI = re.compile(r"^(AmdProcessorInitPeim|AmdInitPostPeim)$")
+
+
+def inert_depex(ffs, nm, log_lines):
+    """Rewrite a module's PEI DEPEX section payload to an unsatisfiable
+    expression of the same byte length: PUSH <never-installed GUID> ANDed
+    with itself, then END. Native depex payloads here are 18+18k B
+    (PUSH+AND pairs), so the section, the file, and the whole FV layout
+    stay byte-identical in size. The module keeps native-looking headers
+    and sections but is never dispatched."""
+    p = 0x18
+    while p + 4 <= len(ffs):
+        sz = ffsr.u24(ffs, p)
+        t = ffs[p + 3]
+        if sz < 4 or p + sz > len(ffs):
+            break
+        if t == 0x1B:  # EFI_SECTION_PEI_DEPEX
+            L = sz - 4
+            k = (L - 18) // 18
+            if k < 0 or 18 + 18 * k != L:
+                raise SystemExit(f"{nm}: depex payload {L} B is not 18+18k")
+            push = b"\x02" + b"\xff" * 16
+            payload = push + (push + b"\x03") * k + b"\x08"
+            ffs = ffs[:p + 4] + payload + ffs[p + sz:]
+            log_lines.append(f"PEI inert depex {nm} ({L} B, "
+                             f"{k + 1} push, unsatisfiable)")
+            return ffs
+        p = (p + sz + 3) & ~3
+    raise SystemExit(f"{nm}: no PEI DEPEX section found")
 # Matisse/Cezanne PEI closure: AGESA families the port needs, excluding
 # other CPU generations. This is a name filter, a lower bound on the set.
 V9_PEI_KEEP = re.compile(r"(Am4|Czn|Mts|Zen3|Mem|Nbio|Smu|Fabric)")
@@ -275,6 +308,8 @@ def build_pei(rom, base, length, drops, names, donor, log_lines):
             if guid.bytes_le in existing_guids:
                 log_lines.append(f"PEI skip {nm}: GUID already present")
                 continue
+            if INERT_V9:
+                ffs = inert_depex(ffs, nm, log_lines)
             if nm in existing_names:
                 old = existing_names[nm]
                 keep.remove(old)
@@ -364,6 +399,7 @@ KEEP_APRIORI = False
 BLANK_DXE = False  # replace DXE drops with same-size pad files (no layout shift)
 SHRINK_DXE = False  # unused; --shrink-dxe refuses at the CLI (tests 9-11)
 KEEP_V1_AGESA = False  # --v9-keep-v1: keep the V1 AGESA PEIMs alongside the V9 insert
+INERT_V9 = False  # --v9-inert: rewrite every V9 insert's PEI depex to unsatisfiable
 
 
 def patch_dxe(rom, names, drops, log_lines):
@@ -451,7 +487,7 @@ def patch_dxe(rom, names, drops, log_lines):
 
 
 def main():
-    global VERBOSE, KEEP_APRIORI, BLANK_DXE, KEEP_V1_AGESA
+    global VERBOSE, KEEP_APRIORI, BLANK_DXE, KEEP_V1_AGESA, INERT_V9
     args = sys.argv[1:]
     drops = []
     donor = tree = None
@@ -477,6 +513,9 @@ def main():
             i += 1
         elif a == "--v9-keep-v1":
             KEEP_V1_AGESA = True
+            i += 1
+        elif a == "--v9-inert":
+            INERT_V9 = True
             i += 1
         elif a == "--shrink-dxe":
             print("--shrink-dxe is disabled: disproven by transplant-log "

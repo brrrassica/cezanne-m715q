@@ -205,7 +205,7 @@
 <ul>
 <li>Pro: it already fits the board, fits 8 MiB, has 3.04 MiB free, and its DXE FV is compressed (so inserted DXE modules cost ~⅓).</li>
 <li>Pro: the board-specific drivers stay.</li>
-<li>Con: the Gen 1 PEI/DXE framework must satisfy the V9 modules' PPI/protocol dependencies. This is the architectural risk.</li>
+<li>Con: the Gen 1 PEI/DXE framework must satisfy the V9 modules' PPI/protocol dependencies. This is the architectural risk — and it materialised: transplant-log tests 12–13 (V9 replacing V1, and V9 inserted alongside V1) do not POST, and the depex cross-reference (transplant-log "PEI insert header audit") shows the Gen 1 PEI <em>satisfies</em> the inserted modules' dependencies — 8 of 11 inserts, including the 299 KB <code>AmdMemCzPei</code>, are dispatchable on the Gen 1 skeleton. The risk is not missing dependencies but <strong>unwanted dispatch</strong>: V9 code running on top of the V1 stack. The <code>8m-v1net-s2dinert</code> control (depex-neutralised inserts) tests this.</li>
 </ul>
 <h3 id="decision">Decision</h3>
 <p><strong>Do S2 first.</strong> It is the only strategy whose size budget is already positive and whose board support is already present. Use the donor as a module source. Keep S1 as the fallback, and keep the 16 MiB chip swap as the clean way to run a full V9 image.</p>

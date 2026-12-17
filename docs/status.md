@@ -65,27 +65,35 @@ the compressed FVMAIN_COMPACT may change (tests 9–11); the 16 MiB
 | `8m-v1net-shrunk2` | `8m-v1net-blank` + fixed `--shrink-dxe`: GUID section shrunk only, FFS file size stock; diff vs `8m-v1net-blank` is exactly the 3 section-size bytes at `0x1db3d0` | flashed and read back byte-identical; **no POST at all** (test 11: black screen, no numlock, fans full tilt) — the section chain must exactly fill the FFS file |
 | `8m-v1net-bc` | `8m-v1net-blank` + serial/POST-code breadcrumb driver injected (pad-split, no layout shift) | structural verification only; unflashed until serial works |
 | `8m-v1net-s2` | S2 port candidate: Gen 1 skeleton + V9 PEI closure (`--v9-insert` from the 2400GE donor), four network DXE modules blanked, recompressed into the stock slot — **no shrink**; diff vs `8m-v1net-blank` confined to the PEI FV | PEI: V1 `AmdProcessorInitPeim` out, 11 V9/BR modules in, 718 KB pad left, VTF at `0x7fef38` (stock); main-FV walk complete; decoded DXE volume identical to blank; flashed and read back byte-identical; **no POST** (test 12: same signature as test 11 — the PEI change alone kills it before video) |
-| `8m-v1net-s2dual` | discriminator: both stacks — V1 AGESA PEIMs kept (`--v9-keep-v1`), V9 closure inserted alongside; V1 trains memory as stock, V9 rides along | 96 PEI files, both `AmdProcessorInitPeim` (400,898 B) and `AmdMemCzPei` (299,052 B) present, 317 KB pad, VTF stock; DXE identical to blank; flashed and read back byte-identical, boot test pending |
+| `8m-v1net-s2dual` | discriminator: both stacks — V1 AGESA PEIMs kept (`--v9-keep-v1`), V9 closure inserted alongside; V1 trains memory as stock, V9 rides along | 96 PEI files, both `AmdProcessorInitPeim` (400,898 B) and `AmdMemCzPei` (299,052 B) present, 317 KB pad, VTF stock; DXE identical to blank; flashed and read back byte-identical; **no POST, identical signature** (test 13 — with V1 training untouched, "V9 can't train BR" and "V1 handoff" are out; only walker-death or V9 dispatch-crash remain) |
+| `8m-v1net-s2dinert` | control: = `s2dual` with every insert's PEI depex rewritten in place to an unsatisfiable same-size expression (`--v9-inert`); files present, never dispatched | total diff vs `s2dual` = 626 bytes, all inside the 11 depex payloads; file table/layout identical; depex parses `PUSH(FF…)×N AND×(N−1) END`; decoded DXE/VTF/main-FV walk unchanged; flashing next |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 `docs/transplant-log.md`.
 
 ## Blockers
 
-1. **A modded-content image boots; the mixed-AGESA question is now a
-   two-way discriminator.** The Gen 1 8 MiB unit reaches UEFI setup with
+1. **A modded-content image boots; the audit moved the question from
+   mechanics to dispatch.** The Gen 1 8 MiB unit reaches UEFI setup with
    an A6-8570E (35 W Bristol Ridge) and boots `8m-v0`, `8m-probe1` and
    `8m-v1net-blank`, so board, socket, RAM, video and the flash/recovery
    loop work, and blanking DXE modules in place is safe. The shrink
    experiments are closed: both size declarations are load-bearing
    (tests 9–11 — shrunk file = boot launch dead, shrunk section = no
    POST), so the port build recompresses into the stock slot with nothing
-   declared smaller. `8m-v1net-s2` (V9 PEI closure replacing V1, no
-   shrink) does not POST (test 12) — the PEI change alone kills it before
-   video. `8m-v1net-s2dual` (both stacks) is built and discriminates:
-   V9-presence-poison vs V1-removal/handoff failure. If s2dual also
-   fails, the 8 MiB mixed-AGESA route is dead without serial visibility
-   and the 16 MiB chip swap becomes the only path. The 65 W A8-9600
+   declared smaller. Tests 12–13: no POST with the V9 closure either
+   replacing V1 or inserted alongside it. The zero-cost header audit then
+   cleared the insert mechanics — inserted files are byte-convention
+   identical to native PEIMs (state 0xF8, attributes 0x00, file csum
+   0xAA, header sums 0xA2, `DEPEX,TE,UI,Ver` sections, chains exactly
+   filled) — and the depex cross-reference showed 8 of 11 inserts,
+   including the 299 KB `AmdMemCzPei`, are *dispatchable* on the Gen 1
+   PEI (their V9 PPIs are produced within the insert set; the two Bristol
+   Ridge CPM/SOC modules are eligible from pass 1 via the external
+   handoff PPI every stock PEIM uses). The surviving theory: V9 modules
+   dispatch on top of V1 and one of them is fatal. `8m-v1net-s2dinert`
+   (depex-neutralised inserts, 626-byte diff vs `s2dual`) discriminates
+   mechanics vs dispatch in one flash. The 65 W A8-9600
    never POSTs (no display in any RAM configuration; discoloured pins) and
    stays eliminated. Remaining runtime questions — which `CbsSetupDxe*` is
    active, whether the NBIO/CBS page is reachable, actual wall power, and
@@ -101,14 +109,20 @@ Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 
 In order:
 
-1. Flash `8m-v1net-s2dual` (`fe991641…`), double read-back, clip off
-   before power-on, boot-test with the A6-8570E. This is the two-way
-   discriminator for test 12's no-POST: V9 presence alone fatal vs
-   V1-removal/handoff fatal.
-2. If s2dual boots: the V9 modules are dispatchable on the Gen 1 PEI;
-   proceed to selective V1 drops / donor-APCB work. If it does not POST:
-   declare the 8 MiB mixed-AGESA route dead without serial, and pivot to
-   the 16 MiB chip swap (`W25Q128FWSQ`, Gen 2 image at `0x800000`).
+1. Boot-test `8m-v1net-s2dinert` (`5b2ac26d…`), clip off before power-on.
+   It differs from the no-POSTing `8m-v1net-s2dual` by exactly the 11
+   insert depex payloads (626 bytes): same files, same layout, same V1
+   stack — only the V9 modules can never be dispatched. Boots →
+   mechanics valid and V9 dispatch is the killer; no POST → the mere
+   presence of the files is fatal.
+2. If `s2dinert` boots: the V9 PPI producers and the pass-1 Bristol
+   Ridge pair are the suspects. Iterate with selective depex edits
+   (e.g. inert everything but one module per flash, or drop the two BR
+   pass-1 modules entirely) — the tooling now supports per-build depex
+   surgery. If it does not POST: same-size pad-file control at the same
+   offsets (`--v9-inert` + pad bodies), and if that also fails, declare
+   the 8 MiB mixed-AGESA route dead without serial and pivot to the
+   16 MiB chip swap (`W25Q128FWSQ`, Gen 2 image at `0x800000`).
 3. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.
@@ -152,10 +166,14 @@ multiple known-good DIMMs across single/dual channel and both slots, and
 its pins are discoloured; it is not a usable CPU.
 
 **Assumed / unproven:** that a
-mixed-AGESA (V9 closure, no shrink) image boots on the Gen 1 skeleton —
-currently **falsified for the replace-V1 variant** (`8m-v1net-s2`, test
-12: no POST); `8m-v1net-s2dual` (both stacks) discriminates whether V9
-presence alone is the poison; that the donor graphics
+mixed-AGESA (V9 closure) image can dispatch cleanly on the Gen 1 skeleton
+— the two naive variants are **falsified by tests 12–13** (V9 replacing
+V1: no POST; V9 inserted alongside V1: no POST with stock V1 training
+untouched); the header audit cleared insert mechanics (files are
+byte-convention-identical to native PEIMs) and showed 8/11 inserts are
+dispatchable on the Gen 1 PEI, so the live theory is **V9 dispatch on
+top of V1 is fatal** — `8m-v1net-s2dinert` (depex-neutralised inserts)
+tests it next; that the donor graphics
 modules fix headless POST; that APCB from the donor trains memory on the
 M715q; that cTDP will accept a 35 W setting; that a firmware power cap is
 enforceable without signed SMU changes. These are exactly what the mule
