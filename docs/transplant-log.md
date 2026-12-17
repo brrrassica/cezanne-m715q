@@ -780,3 +780,28 @@ an independent read-back; the boot itself validated the write.
 the `W25Q64.W` mapped at `0xff800000`. The chip now holds the
 go-forward port base and OS-side flashing is live again — clip is
 recovery-only for no-POST candidates.
+
+## Test 17 — `8m-v1net-s2nobra-mem-nospi` (`7679a958…`): V9 memory-init made dispatchable, BOOTS TO OS (2026-12-17)
+
+Depex audit under the BR-inert state: `AmdMemAm4Pei` is still blocked
+on `977f787b` (PSP common-service PPI, only produced by donor
+`AmdPspPeiV1/V2`), and `AmdMemCzPei` is now blocked on `cf9f89c0`
+(producer `AmdSocAm4BrPei` is inert). Two more memory modules are
+blocked on Raven-only producers: `AmdMemRestorePei` (`d030fc8c`),
+`AmdMemoryHobInfoPeim` (`f9c1ef1c`). Disassembly check: **none of those
+four GUIDs appears in the module's TE code body — only in the depex
+payload**, so the gates are pure dispatch conditions, not locate calls.
+
+New builder flag `--v9-depex-sub OLD=NEW`: rewrite a `PUSH`ed PPI GUID
+inside an insert's PEI depex in place (same 16 bytes, layout/size
+unchanged). Built with all four missing deps aliased to the external
+pass-1 PPI `01f34d25-4de2-23ad-3ff3-36353ff323f1`. Diff vs
+`s2nobra-nospi` = exactly 4 × 16-byte spans, all in the PEI FV; decoded
+DXE identical. NEI `AmdNbioSmuV10Pei` left blocked.
+
+OS-flashed (`flashrom -p internal`, VERIFIED; runtime `CNTRL0 =
+0x0fc82105`, bits 22/23 = 1, internal access stayed unlocked) and
+rebooted with the A6-8570E: **POST, OS boot**. Dispatching V9
+`AmdMemCzPei`/`AmdMemAm4Pei`/`AmdMemRestorePei`/`AmdMemoryHobInfoPeim`
+alongside V1 training is non-fatal on the Gen 1 board — the base is
+ready for a 3600/Matisse attempt.

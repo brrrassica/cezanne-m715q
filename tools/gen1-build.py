@@ -58,6 +58,38 @@ MAIN_FV_BASE = 0x187000
 V1_AGESA_PEI = re.compile(r"^(AmdProcessorInitPeim|AmdInitPostPeim)$")
 
 
+def sub_depex(ffs, nm, subs, log_lines):
+    """Replace PPI GUIDs pushed in a module's PEI DEPEX section payload
+    (same payload size). subs: [(old_bytes16, new_bytes16, label)]."""
+    p = 0x18
+    while p + 4 <= len(ffs):
+        sz = ffsr.u24(ffs, p)
+        t = ffs[p + 3]
+        if sz < 4 or p + sz > len(ffs):
+            break
+        if t == 0x1B:  # EFI_SECTION_PEI_DEPEX
+            payload = bytearray(ffs[p + 4:p + sz])
+            changed = []
+            i = 0
+            while i < len(payload):
+                op = payload[i]
+                if op == 0x02 and i + 17 <= len(payload):
+                    g = bytes(payload[i + 1:i + 17])
+                    for old, new, label in subs:
+                        if g == old:
+                            payload[i + 1:i + 17] = new
+                            changed.append(label)
+                    i += 17
+                else:
+                    i += 1
+            if changed:
+                ffs = ffs[:p + 4] + bytes(payload) + ffs[p + sz:]
+                log_lines.append(f"PEI depex-sub {nm}: {', '.join(changed)}")
+            return ffs
+        p = (p + sz + 3) & ~3
+    raise SystemExit(f"{nm}: no PEI DEPEX section found")
+
+
 def inert_depex(ffs, nm, log_lines):
     """Rewrite a module's PEI DEPEX section payload to an unsatisfiable
     expression of the same byte length: PUSH <never-installed GUID> ANDed
@@ -311,6 +343,8 @@ def build_pei(rom, base, length, drops, names, donor, log_lines):
             if INERT_V9 is True or (INERT_V9
                                     and INERT_V9.search(nm)):
                 ffs = inert_depex(ffs, nm, log_lines)
+            elif DEPEX_SUBS:
+                ffs = sub_depex(ffs, nm, DEPEX_SUBS, log_lines)
             if nm in existing_names:
                 old = existing_names[nm]
                 keep.remove(old)
@@ -402,6 +436,7 @@ SHRINK_DXE = False  # unused; --shrink-dxe refuses at the CLI (tests 9-11)
 KEEP_V1_AGESA = False  # --v9-keep-v1: keep the V1 AGESA PEIMs alongside the V9 insert
 INERT_V9 = False  # --v9-inert [REGEX]: rewrite the matching V9 inserts'
                   # PEI depex to unsatisfiable (no argument: every insert)
+DEPEX_SUBS = []  # --v9-depex-sub OLD=NEW (UUID or 8-hex prefix), repeatable
 
 
 def patch_dxe(rom, names, drops, log_lines):
@@ -489,7 +524,7 @@ def patch_dxe(rom, names, drops, log_lines):
 
 
 def main():
-    global VERBOSE, KEEP_APRIORI, BLANK_DXE, KEEP_V1_AGESA, INERT_V9
+    global VERBOSE, KEEP_APRIORI, BLANK_DXE, KEEP_V1_AGESA, INERT_V9, DEPEX_SUBS
     args = sys.argv[1:]
     drops = []
     donor = tree = None
@@ -516,6 +551,38 @@ def main():
         elif a == "--v9-keep-v1":
             KEEP_V1_AGESA = True
             i += 1
+        elif a == "--v9-depex-sub":
+            spec = args[i + 1]
+            if "=" not in spec:
+                print("--v9-depex-sub expects OLD=NEW", file=sys.stderr)
+                return 2
+            old_s, new_s = spec.split("=", 1)
+            def pg(s):
+                try:
+                    return uuid.UUID(s).bytes_le
+                except ValueError:
+                    m = [g for g in (uuid.UUID(x) for x in [
+                        "4a99b0fc-494e-c49e-5097-b7a1ef8b4569",
+                        "a1192fdd-bf51-49cb-9767-8781df7abb8c",
+                        "977f787b-b3cd-47b8-b8e9-7644d1cb6ef2",
+                        "01f34d25-4de2-23ad-3ff3-36353ff323f1",
+                        "2ab86ef5-ecb5-4134-b556-3854ca1fe1b4",
+                        "cf9f89c0-a9ea-4e86-8070-fe6f00113366",
+                        "060212b6-101c-43ba-a034-0c63e94e73ad",
+                        "b5c44b35-2f12-4956-8899-8122b15e0e46",
+                        "04126c85-5c4e-458f-abc1-29f1f7da365e",
+                        "5f02b45f-a78e-4462-ba08-c0c907fd6568",
+                        "d030fc8c-31d3-4eee-9057-000b45ecef69",
+                        "f9c1ef1c-09f1-44cc-8c71-4d56bf6fdcfc",
+                        "c3902c7a-424a-435d-9a18-7b9ba3ebd596",
+                        "e54e6e84-020b-4081-8156-37e9c62c1ed6",
+                    ]) if str(g).startswith(s.lower())]
+                    if len(m) != 1:
+                        raise SystemExit(f"--v9-depex-sub: cannot resolve {s}")
+                    return m[0].bytes_le
+            DEPEX_SUBS.append((pg(old_s), pg(new_s),
+                               f"{old_s[:8]}->{new_s[:8]}"))
+            i += 2
         elif a == "--v9-inert":
             # Optional REGEX argument: inert only the matching inserts.
             if i + 1 < len(args) and not args[i + 1].startswith("--"):
