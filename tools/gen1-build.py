@@ -433,6 +433,81 @@ def fix_apriori(blob, dropped, log_lines):
 KEEP_APRIORI = False
 BLANK_DXE = False  # replace DXE drops with same-size pad files (no layout shift)
 SHRINK_DXE = False  # unused; --shrink-dxe refuses at the CLI (tests 9-11)
+ICE_VAR_OFFSET = 0x2C   # Setup varstore (GUID EC87D643..., id 1) offset from IFR
+ICE_FULL_SPEED = 2      # ICE Performance Modes: 0 Acoustic, 1 Thermal, 2 Full Speed
+APPLY_DEFAULTS = True   # --no-defaults disables the default-settings patch
+
+
+def patch_ice_nvar(rom, start, end, log_lines, depth=0):
+    """Walk AMI NVAR entries in [start, end) and set the ICE Performance
+    Modes byte in every 'Setup' variable to Full Speed. StdDefaults' body
+    is itself an NVAR entry list, so recurse into it. When a top-level
+    Setup changes, rewrite the store's LastCheckSum to the AMI byte sum
+    (the value the BIOS itself writes after Setup changes; a stale one
+    triggers Error 162 "Setup data integrity check failure")."""
+    pos = start
+    patched = 0
+    changed_setup = None
+    while pos + 12 <= end and bytes(rom[pos:pos + 4]) == b"NVAR":
+        size = u16(rom, pos + 4)
+        if size < 12 or pos + size > end:
+            break
+        nend = bytes(rom[pos + 11:pos + 64]).find(b"\0")
+        if nend < 0:
+            break
+        nm = bytes(rom[pos + 11:pos + 11 + nend]).decode("ascii", "replace")
+        hdrlen = 11 + nend + 1
+        body = pos + hdrlen
+        blen = size - hdrlen
+        if nm == "Setup" and blen > ICE_VAR_OFFSET:
+            old = rom[body + ICE_VAR_OFFSET]
+            if old != ICE_FULL_SPEED:
+                rom[body + ICE_VAR_OFFSET] = ICE_FULL_SPEED
+                log_lines.append(
+                    f"default ICE Performance Modes = Full Speed "
+                    f"({'nested ' if depth else ''}Setup @{body + ICE_VAR_OFFSET:#x}: "
+                    f"{old} -> {ICE_FULL_SPEED})")
+                patched += 1
+                changed_setup = (body, blen)
+        elif nm == "StdDefaults":
+            patched += patch_ice_nvar(rom, body, body + blen, log_lines, depth + 1)
+        pos += size
+    if changed_setup is not None:
+        checksum = sum(rom[changed_setup[0]:changed_setup[0] + changed_setup[1]]) & 0xFFFF
+        pos = start
+        while pos + 12 <= end and bytes(rom[pos:pos + 4]) == b"NVAR":
+            size = u16(rom, pos + 4)
+            if size < 12 or pos + size > end:
+                break
+            nend = bytes(rom[pos + 11:pos + 64]).find(b"\0")
+            if nend < 0:
+                break
+            nm = bytes(rom[pos + 11:pos + 11 + nend]).decode("ascii", "replace")
+            hdrlen = 11 + nend + 1
+            body = pos + hdrlen
+            blen = size - hdrlen
+            if nm == "LastCheckSum" and blen >= 2:
+                old = u16(rom, body)
+                rom[body:body + 2] = checksum.to_bytes(2, "little")
+                log_lines.append(
+                    f"default LastCheckSum @{body:#x}: {old:#06x} -> {checksum:#06x}")
+            pos += size
+    return patched
+
+
+def apply_default_settings(rom, log_lines):
+    """Apply build-time default settings to both 128 KiB NVAR stores."""
+    total = 0
+    for base in (0x37000, 0x57000):
+        start = rom.find(b"NVAR", base, base + 0x200)
+        if start < 0:
+            log_lines.append(f"defaults: no NVAR entry in store @{base:#x}")
+            continue
+        total += patch_ice_nvar(rom, start, base + 0x20000, log_lines)
+    if total == 0:
+        log_lines.append("defaults: ICE byte already Full Speed everywhere")
+
+
 KEEP_V1_AGESA = False  # --v9-keep-v1: keep the V1 AGESA PEIMs alongside the V9 insert
 INERT_V9 = False  # --v9-inert [REGEX]: rewrite the matching V9 inserts'
                   # PEI depex to unsatisfiable (no argument: every insert)
@@ -524,7 +599,7 @@ def patch_dxe(rom, names, drops, log_lines):
 
 
 def main():
-    global VERBOSE, KEEP_APRIORI, BLANK_DXE, KEEP_V1_AGESA, INERT_V9, DEPEX_SUBS
+    global VERBOSE, KEEP_APRIORI, BLANK_DXE, KEEP_V1_AGESA, INERT_V9, DEPEX_SUBS, APPLY_DEFAULTS
     args = sys.argv[1:]
     drops = []
     donor = tree = None
@@ -544,6 +619,9 @@ def main():
             i += 2
         elif a == "--keep-apriori":
             KEEP_APRIORI = True
+            i += 1
+        elif a == "--no-defaults":
+            APPLY_DEFAULTS = False
             i += 1
         elif a == "--dxe-blank":
             BLANK_DXE = True
@@ -628,6 +706,8 @@ def main():
     pei = check_fv(rom, PEI_FV_BASE, PEI_FV_LEN)
     rom = build_pei(rom, pei[0], pei[1], drops, names, donor, log_lines)
     rom = patch_dxe(rom, names, drops, log_lines)
+    if APPLY_DEFAULTS:
+        apply_default_settings(rom, log_lines)
 
     for line in log_lines:
         print(line)

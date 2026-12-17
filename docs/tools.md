@@ -194,6 +194,19 @@ absolute address. The nested LZMA DXE volume is dropped-and-repacked in
 both modes and recompressed into its existing slot. Everything else is
 copied byte-for-byte.
 
+`--v9-depex-sub OLD=NEW` rewrites a PPI GUID pushed in an inserted module's
+PEI depex in place (same 16-byte `PUSH`, layout unchanged); repeat it per
+missing dependency (used in test 17 to alias four blocked memory-module
+deps to the external pass-1 PPI `01f34d25-4de2-23ad-3ff3-36353ff323f1`).
+
+Unless `--no-defaults` is given, every build patches the default settings:
+**ICE Performance Modes = Full Speed** (Setup varstore offset `0x2C` = 2) in
+the live `Setup` variable and in the nested `StdDefaults/Setup` of both NVAR
+stores, and updates each store's `LastCheckSum` (16-bit byte sum of the 423
+Setup bytes) so the BIOS integrity check stays silent. `--no-defaults` skips
+the patch for byte-exact reproduction of older images. cTDP has no Gen 1
+control to default (see `ctdp.md`).
+
 `--v9-keep-v1` keeps the stock V1 AGESA PEIMs alongside the insert, and
 `--v9-inert [REGEX]` rewrites the matching inserted modules' PEI depex to
 an unsatisfiable expression of the same byte length (no argument: every

@@ -1,5 +1,11 @@
 # cTDP and the CBS power knobs in the Lenovo M715q image
 
+> **Gen 1 8 MiB status (2026-12-17):** the controls below are in the Gen 2
+> donor `CbsSetupDxeZP`. The current Gen 1 M715q 8 MiB DXE payload contains
+> no `CbsSetupDxe` and no `cTDP`/`PPT`/`TDC`/`EDC` strings, so a 45 W cTDP
+> default cannot be applied there; it would need a V9 CBS DXE transplant or
+> a verified SMU path (deferred).
+
 Findings from
 `donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom`
 (ThinkCentre M715q, 2400GE), cross-checked against the ASRock AB350M-HDV

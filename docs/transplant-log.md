@@ -805,3 +805,38 @@ rebooted with the A6-8570E: **POST, OS boot**. Dispatching V9
 `AmdMemCzPei`/`AmdMemAm4Pei`/`AmdMemRestorePei`/`AmdMemoryHobInfoPeim`
 alongside V1 training is non-fatal on the Gen 1 board — the base is
 ready for a 3600/Matisse attempt.
+
+## Test 18 — ICE default (`8m-s2nobra-mem-ice-nospi`, `52d0491b…`): boots clean, fan Full Speed (2026-12-17)
+
+Extending `s2nobra-mem-nospi` with build-time default settings. The Gen 1
+`Setup` IFR defines **ICE Performance Modes** as `ONE_OF` qid 336 in the
+`Setup` varstore (GUID `EC87D643-EBA4-4BB5-A1E5-3F3E36B20DA9`, size 423 /
+`0x1a7`), offset 44 (`0x2C`): 0 Better Acoustic, 1 Better Thermal, 2 Full
+Speed. `gen1-build.py` now applies this by default (`apply_default_settings`,
+opt-out `--no-defaults`): byte 44 → 2 in the live `Setup` variable and in
+the nested `StdDefaults/Setup` in both NVAR stores (4 bytes changed:
+`0x370e4`, `0x3ad9a`, `0x570e4`, `0x5a286`).
+
+The first build (direct byte patch only) worked functionally — fan ran full
+tilt and Setup byte 44 stayed 2 at runtime — but produced **Error 162:
+Setup data integrity check failure** on POST, resumable with F2.
+Disassembly of `ErrorMessage` (`5b48`) and `AMITSE` (`3888c`) identified the
+integrity fields: `LastCheckSum` is the 16-bit sum of the 423 Setup bytes
+(`0x126` in store #1, `0x128` in store #2), and `LastSetupdataSum` uses the
+same sum with bit 15 as an error flag; the BIOS writes `LastCheckSum` after
+a normal Setup change and clears `SetupDataChecksumError`. Patching Setup
+without updating `LastCheckSum` left a stale checksum. The builder now
+rewrites `LastCheckSum` in the same NVAR list whenever it patches Setup
+(store #1 `0x126 → 0x128`, store #2 `0x128 → 0x12a`; nested StdDefaults
+Setup has no sibling checksum entry). Final image
+`52d0491b0864c2176cadcdc520a419ade5ac2316ad8c1132068e445262e8656d`
+(diff vs `7679a958…` = those 4 ICE bytes + 4 LastCheckSum bytes), OS-flashed
+and verified, rebooted unattended: **boots without Error 162**, and at
+runtime store #1 shows `Setup[44] = 2`, `LastCheckSum = 0x0128`,
+`SetupDataChecksumError = 0`; fan runs full tilt.
+
+**cTDP 45 W default is not available in this Gen 1 8 MiB image.** The Gen1
+DXE payload contains no `CbsSetupDxe` and no `cTDP`/`PPT`/`TDC`/`EDC`
+strings; those controls exist only in the Gen 2 donor `CbsSetupDxeZP`. A 45 W
+default would require a V9 CBS DXE transplant or a verified SMU path, so it
+is deferred.

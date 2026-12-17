@@ -3,7 +3,13 @@
 Snapshot: 2026-12-17. This file is the single place that answers "where are
 we?" Update it whenever a workstream changes state.
 
-**One-line status:** test 14 changed everything: **the first image with
+**One-line status:** test 18 (`8m-s2nobra-mem-ice-nospi`, `52d0491b…`)
+boots clean with **ICE Performance Modes = Full Speed** by default (no
+Error 162; fan full tilt; `LastCheckSum` maintained by the builder).
+**cTDP 45 W cannot be defaulted in the current Gen 1 8 MiB image** — the
+Gen 1 DXE has no `CbsSetupDxe` and no cTDP/PPT/TDC/EDC controls; only the
+Gen 2 donor `CbsSetupDxeZP` has them, so cTDP is deferred.
+Previously: test 14 changed everything: **the first image with
 inserted PEI files boots to OS** — `8m-v1net-s2dinert` (`5b2ac26d…`, the
 `s2dual` V9 insert with every insert's depex neutralised) POSTs, has
 video and boots the OS, while `s2dual` (same files, only the depex
@@ -84,6 +90,7 @@ the compressed FVMAIN_COMPACT may change (tests 9–11); the 16 MiB
 | `8m-v1net-s2nobra` | bisection rung 1: = `s2dual` with ONLY the two pass-1 Bristol Ridge modules depex-neutralised (`--v9-inert "SmBrPei|SocAm4BrPei"`) — 9 inserts keep donor depex | **BOOTS TO OS (test 15, first OS-side flash)** — the BR pair was the V9 dispatch killer; eligible V9 set: `AmdNbioSmuV8Pei`, `AmdNbioSmuV9Pei`, `AmdSocAm4SmPei` (MemCzPei blocked via BR-only PPI). Built before the nospi discovery → still contains the armer → boot re-locks (`CNTRL0=0x0f082105`); `8c768aa3…` |
 | `8m-v1net-s2nobra-nospi` | the rung-1 booting recipe + `AmdSpiRomProtectDxe` blanked — first unlock-from-OS base | decoded-DXE diff vs `s2nobra` = exactly the 5,890 B module span → pad, PEI insert region byte-identical; clip-flashed; **BOOTS TO OS, internal flashing UNLOCKED** — `CNTRL0 = 0x0fc82105` (bits 22/23 = 1), PRRs 0, `flashrom -p internal` finds the W25Q64.W; `7a649ece…` |
 | `8m-v1net-s2nobra-mem-nospi` | `s2nobra-nospi` + all four depex-blocked V9 memory modules unblocked (`--v9-depex-sub`: `977f787b`, `cf9f89c0`, `d030fc8c`, `f9c1ef1c` → external `01f34d25`; those GUIDs occur only in depex, never code) — V9 memory-init closure dispatchable alongside V1 | diff vs `s2nobra-nospi` = exactly 4 × 16-byte depex spans; OS-flashed, **BOOTS TO OS** (test 17), internal access stays unlocked; `7679a958…` |
+| `8m-s2nobra-mem-ice-nospi` | `s2nobra-mem-nospi` + default settings: ICE Performance Modes = Full Speed in live Setup and nested `StdDefaults/Setup` (both NVAR stores), with matching `LastCheckSum` updates | diff vs `7679a958…` = 4 ICE bytes (`0x2C` = 2) + 4 `LastCheckSum` bytes; OS-flashed and verified; **BOOTS TO OS WITHOUT Error 162**, fan full speed, runtime store #1 `Setup[44]=2`, `LastCheckSum=0x0128`, `SetupDataChecksumError=0`; `52d0491b…` |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 `docs/transplant-log.md`.
@@ -162,8 +169,10 @@ In order:
    OS-flashed, **BOOTS TO OS** on the A6-8570E with internal access
    unlocked.
 5. **CURRENT:** 3600/Matisse headless boot attempt on the mule with
-   `7679a958…` on the chip (CPU swap required; check POST/OS arrival
-   over SSH).
+   `52d0491b…` on the chip (CPU swap required; check POST/OS arrival
+   over SSH). ICE Full Speed default is verified clean; cTDP 45 W is not
+   available in the current Gen 1 DXE and stays deferred until a V9 CBS DXE
+   transplant or SMU path is validated.
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.
@@ -205,7 +214,9 @@ internal SPI access unlocked), `8m-v1net-s2nobra` (BR pair inerted —
 `8m-v1net-s2nobra-nospi` (rung-1 recipe without the armer — **boots to
 OS with internal flashing unlocked**, test 16) and
 `8m-v1net-s2nobra-mem-nospi` (V9 memory-init closure dispatchable —
-**boots to OS**, test 17), so
+**boots to OS**, test 17), and `8m-s2nobra-mem-ice-nospi` (ICE Full Speed
+default with repaired `LastCheckSum` — **boots clean, no Error 162**, test
+18), so
 board,
 socket, RAM, video, external flashing and recovery are functional, DXE
 module absence is harmless when no file moves, and inserted PEI files

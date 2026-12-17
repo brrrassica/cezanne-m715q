@@ -54,6 +54,9 @@
 <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Home</a> <span>/</span> <span>Advanced: firmware internals</span> <span>/</span> <span aria-current="page">cTDP &amp; CBS limits</span></nav>
 <article class="prose">
 <h1 id="ctdp-and-the-cbs-power-knobs-in-the-lenovo-m715q-image">cTDP and the CBS power knobs in the Lenovo M715q image</h1>
+<blockquote>
+<p><strong>Gen 1 8 MiB status (2026-12-17):</strong> the controls below are in the Gen 2 donor <code>CbsSetupDxeZP</code>. The current Gen 1 M715q 8 MiB DXE payload contains no <code>CbsSetupDxe</code> and no <code>cTDP</code>/<code>PPT</code>/<code>TDC</code>/<code>EDC</code> strings, so a 45 W cTDP default cannot be applied there; it would need a V9 CBS DXE transplant or a verified SMU path (deferred).</p>
+</blockquote>
 <p>Findings from <code>donors/dumps/m715q-10vh-2400ge/m1xkt41a-stock.rom</code> (ThinkCentre M715q, 2400GE), cross-checked against the ASRock AB350M-HDV 10.50 donor. All offsets are into <code>16 4F1C52D3-.../78 CbsSetupDxeZP/1 PE32 image section/body.bin</code> unless noted.</p>
 <h2 id="short-answer">Short answer</h2>
 <p>cTDP is a normal <strong>AMD CBS</strong> option that is already compiled into the Lenovo firmware: the HII questions, the varstore, and the AGESA consumer are all present. Unlike the SMU PPT mailbox (<code>0x3B10528</code>), there is <strong>no message ID to guess</strong> - AGESA reads the CBS variable and programs the SMU itself. A 35 W cap via cTDP is therefore a configuration change, not a new SMU interface.</p>
