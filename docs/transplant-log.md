@@ -876,7 +876,8 @@ only the count byte and table immediate in the TE image. Existing family 15h
 patches and modules stay unchanged.
 
 Candidates built (all 8 MiB, all include ICE Full Speed defaults with fixed
-`LastCheckSum`; none flashed yet):
+`LastCheckSum`; hardware results for the first two are in tests 20–21
+below):
 
 | Image | What it changes | sha256 |
 | --- | --- | --- |
@@ -894,3 +895,26 @@ remaining depex-blocked module is the pre-existing `FchMultiFchPei`
 (V1) become blocked because their V1 provider was removed, and recovery
 modules stay blocked as in stock AB350M. `MemDetect` was replaced with the
 AB350M V9 version so it dispatches with the V9 PPIs.
+
+## Test 20 — Ryzen 5 3600 on `8m-mts-v9` (`c71f67ff…`): still no POST (2026-12-17)
+
+Clip-flashed (`flashrom -p ch341a_spi`, full 8 MiB erase then write) and
+powered the mule with the Ryzen 5 3600 still installed. No POST: keyboard
+NumLock unresponsive, fan at nominal speed (not full tilt), no video/OS.
+The full AB350M Matisse V9 PEI closure without a PEI microcode loader is
+therefore not sufficient on the Gen 1 board. Next candidate to test is
+`8m-mts-v9-mcu` (`f5d78216…`), which keeps the microcode-injected V1
+`AmdProcessorInitPeim` alongside the same V9 closure.
+
+## Test 21 — Ryzen 5 3600 on `8m-mts-v9-mcu` (`f5d78216…`): still no POST (2026-12-17)
+
+Clip-flashed (`flashrom -p ch341a_spi`, full 8 MiB erase then write; no
+separate read-back gate) and powered the mule with the Ryzen 5 3600 still
+installed. No boot: NumLock/keyboard unresponsive, fan at nominal speed
+(not full blast), no video/OS reported. Keeping the microcode-injected V1
+`AmdProcessorInitPeim` alongside the full AB350M Matisse V9 closure
+therefore does not change the no-POST outcome seen in test 20. The remaining
+unflashed lower-risk PEI-only candidates are the microcode-only
+`8m-s2nobra-mem-ice-mts` (`db61e735…`) and the `nopsp`/`min` V9 variants
+(`e184570f…`, `ab90bd01…`); static analysis still points to the missing
+family-17h PSP/ABL boot stack as the fundamental blocker.

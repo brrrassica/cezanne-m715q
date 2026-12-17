@@ -4,16 +4,15 @@ Snapshot: 2026-12-17. This file is the single place that answers "where are
 we?" Update it whenever a workstream changes state.
 
 **One-line status:** the Ryzen 5 3600 does **not** POST on test 18
-(`8m-s2nobra-mem-ice-nospi`, `52d0491b…`) — that image still boots the
-A6-8570E cleanly. Root cause from firmware: the Gen 1 image has no Matisse
-microcode and only a partial V9/RV AGESA set. Five 8 MiB candidates are now
-built and awaiting flash with the 3600 still installed: Matisse microcode on
-the test-18 base (`db61e735…`), a Matisse-focused AB350M V9 PEI closure
-(`8m-mts-v9-min`, `ab90bd01…`), the full AB350M closure without/with its
-PSP PEIMs (`8m-mts-v9-nopsp` `e184570f…`, `8m-mts-v9` `c71f67ff…`), and
-`8m-mts-v9-mcu` (`f5d78216…`, full closure plus kept V1 microcode loader
-with the Matisse patch). All include ICE Full Speed defaults with repaired
-`LastCheckSum`; none has been flashed or hardware-tested yet.
+(`8m-s2nobra-mem-ice-nospi`, `52d0491b…`), test 20 (`8m-mts-v9`,
+`c71f67ff…`, full AB350M Matisse AGESA V9 PEI closure) nor test 21
+(`8m-mts-v9-mcu`, `f5d78216…`, same closure plus microcode-injected V1
+`AmdProcessorInitPeim`); both test-20/21 failures show unresponsive
+keyboard and nominal-speed fan. Three 8 MiB candidates remain unflashed
+with the 3600 installed: Matisse microcode only on the test-18 base
+(`8m-s2nobra-mem-ice-mts`, `db61e735…`), and the partial/minimal V9
+variants (`8m-mts-v9-nopsp` `e184570f…`, `8m-mts-v9-min` `ab90bd01…`).
+All include ICE Full Speed defaults with repaired `LastCheckSum`.
 
 Earlier milestones: test 14 proved inserted PEI files are structurally
 accepted (`s2dinert` boots); test 15 found the two Bristol Ridge V9 modules
@@ -80,8 +79,8 @@ the compressed FVMAIN_COMPACT may change (tests 9–11); the 16 MiB
 | `8m-s2nobra-mem-ice-mts` | test 18 base + Matisse microcode injected into `AmdProcessorInitPeim` table in the PEI pad | Matisse patch `0x00870F10`/`0x08701035` added to table (count 2→3); family 15h entries untouched; only TE count/immediate + trailing pad changed; built, unflashed; `db61e735…` |
 | `8m-mts-v9-min` | stock v0 + Matisse-focused AB350M V9 PEI closure (V1 AGESA removed, Soc family modules omitted except Mts, one depex alias `798cf784`) | 42 donor modules replace/insert (`manifests/ab350m-matisse-min.txt`); `MemDetect` replaced with V9 version; all Matisse modules depex-satisfied, only old V1/recovery/FchMulti blocked; pad ~726 KB; built, unflashed; `ab90bd01…` |
 | `8m-mts-v9-nopsp` | full Matisse AB350M closure minus its PSP PEIMs, `977f787b` aliased to pass-1 PPI | 44 donor modules; keeps Gen 1 `iTpmPei`/PSP untouched; Matisse modules depex-satisfied; pad ~613 KB; built, unflashed; `e184570f…` |
-| `8m-mts-v9` | full Matisse AB350M V9 PEI closure incl. all five family SoC modules, AB350M PSP PEIMs, FCH wrappers, `MemDetect` | 47 donor modules (`manifests/ab350m-matisse.txt`); V1 `AmdProcessorInitPeim`/`AmdInitPostPeim` removed; all Matisse modules depex-satisfied; only pre-existing `FchMultiFchPei` (`c076ec1b`) and V1/recovery modules blocked; pad ~558 KB; built, unflashed; `c71f67ff…` |
-| `8m-mts-v9-mcu` | `8m-mts-v9` + V1 `AmdProcessorInitPeim` retained and injected with Matisse microcode | 47 donor modules plus kept V1 CPU-init file (count 2→3, new table in pad); files 121; pad ~154 KB; built, unflashed; `f5d78216…` |
+| `8m-mts-v9` | full Matisse AB350M V9 PEI closure incl. all five family SoC modules, AB350M PSP PEIMs, FCH wrappers, `MemDetect` | 47 donor modules (`manifests/ab350m-matisse.txt`); V1 `AmdProcessorInitPeim`/`AmdInitPostPeim` removed; all Matisse modules depex-satisfied; only pre-existing `FchMultiFchPei` (`c076ec1b`) and V1/recovery modules blocked; pad ~558 KB; clip-flashed with 3600, **no POST** (test 20 — keyboard dead, fan nominal); `c71f67ff…` |
+| `8m-mts-v9-mcu` | `8m-mts-v9` + V1 `AmdProcessorInitPeim` retained and injected with Matisse microcode | 47 donor modules plus kept V1 CPU-init file (count 2→3, new table in pad); files 121; pad ~154 KB; clip-flashed with 3600, **no POST** (test 21 — keyboard dead, fan nominal); `f5d78216…` |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 `docs/transplant-log.md`.
@@ -159,16 +158,18 @@ In order:
    `01f34d25`; built `8m-v1net-s2nobra-mem-nospi` (`7679a958…`),
    OS-flashed, **BOOTS TO OS** on the A6-8570E with internal access
    unlocked.
-5. **CURRENT:** 3600 attempt on `52d0491b…` gave no POST (test 19).
-   Flash the prepared Matisse candidates with the 3600 left installed (clip
-   recovery while no OS is reachable), two independent read-backs per
-   write, and check for POST/SSH after each. Highest-evidence order: try
-   `8m-mts-v9` (`c71f67ff…`) and `8m-mts-v9-mcu` (`f5d78216…`) first; then
-   `8m-mts-v9-nopsp` (`e184570f…`) / `8m-mts-v9-min` (`ab90bd01…`); keep
-   `8m-s2nobra-mem-ice-mts` (`db61e735…`) as the low-risk microcode-only
-   probe because it preserves the proven test-18 base. Do not pursue
-   Cezanne/5600G until a Matisse image boots. cTDP 45 W stays deferred until
-   a V9 CBS DXE transplant or SMU path is validated.
+5. **CURRENT:** 3600 attempts on `52d0491b…`, `8m-mts-v9`
+   (`c71f67ff…`) and `8m-mts-v9-mcu` (`f5d78216…`) all gave no POST
+   (tests 19–21). Next, lower-risk PEI-only candidates remain: the
+   microcode-only `8m-s2nobra-mem-ice-mts` (`db61e735…`, proven A6
+   test-18 base with Matisse patch) and the `nopsp`/`min` V9 variants
+   (`e184570f…`, `ab90bd01…`), one variable at a time. Static analysis
+   indicates the real Matisse boot blocker is the absence of the
+   family-17h PSP/ABL boot stack (no ABL/APCB/BHD in the Gen 1 image);
+   do not slide into the complex PSP/ABL transplant until these simpler
+   tests are exhausted. Do not pursue Cezanne/5600G until a Matisse
+   image boots. cTDP 45 W stays deferred until a V9 CBS DXE transplant or
+   SMU path is validated.
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.
@@ -239,5 +240,9 @@ memory init can be made dispatchable (prerequisite for a 3600); that the
 donor graphics
 modules fix headless POST; that APCB from the donor trains memory on the
 M715q; that cTDP will accept a 35 W setting; that a firmware power cap is
-enforceable without signed SMU changes. These are exactly what the mule
-is for.
+enforceable without signed SMU changes. Tests 19–21 also showed that
+neither the test-18 base, the full AB350M Matisse V9 PEI closure, nor
+that closure plus a Matisse-microcode V1 `AmdProcessorInitPeim` POSTs
+with the 3600; static evidence points to the missing family-17h
+PSP/ABL boot stack as the fundamental blocker. These are exactly what
+the mule is for.
