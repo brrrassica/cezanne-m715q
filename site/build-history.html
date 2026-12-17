@@ -515,7 +515,7 @@ and  DWORD PTR [rsi], 0xff3fffff   ; clears SpiAccessMacRomEn|SpiHostAccessRomEn
 </tbody>
 </table>
 <p>New <code>tools/inject-microcode.py</code> stores a new table plus patch bodies in the PEI FV trailing pad as a freeform FFS file, reduces the pad, and changes only the count byte and table immediate in the TE image. Existing family 15h patches and modules stay unchanged.</p>
-<p>Candidates built (all 8 MiB, all include ICE Full Speed defaults with fixed <code>LastCheckSum</code>; hardware results for the first two are in tests 20–21 below):</p>
+<p>Candidates built (all 8 MiB, all include ICE Full Speed defaults with fixed <code>LastCheckSum</code>; hardware results for the first three are in tests 20–22 below):</p>
 <table>
 <thead>
 <tr>
@@ -557,6 +557,8 @@ and  DWORD PTR [rsi], 0xff3fffff   ; clears SpiAccessMacRomEn|SpiHostAccessRomEn
 <p>Clip-flashed (<code>flashrom -p ch341a_spi</code>, full 8 MiB erase then write) and powered the mule with the Ryzen 5 3600 still installed. No POST: keyboard NumLock unresponsive, fan at nominal speed (not full tilt), no video/OS. The full AB350M Matisse V9 PEI closure without a PEI microcode loader is therefore not sufficient on the Gen 1 board. Next candidate to test is <code>8m-mts-v9-mcu</code> (<code>f5d78216…</code>), which keeps the microcode-injected V1 <code>AmdProcessorInitPeim</code> alongside the same V9 closure.</p>
 <h2 id="test-21--ryzen-5-3600-on-8m-mts-v9-mcu-f5d78216-still-no-post-2026-12-17">Test 21 — Ryzen 5 3600 on <code>8m-mts-v9-mcu</code> (<code>f5d78216…</code>): still no POST (2026-12-17)</h2>
 <p>Clip-flashed (<code>flashrom -p ch341a_spi</code>, full 8 MiB erase then write; no separate read-back gate) and powered the mule with the Ryzen 5 3600 still installed. No boot: NumLock/keyboard unresponsive, fan at nominal speed (not full blast), no video/OS reported. Keeping the microcode-injected V1 <code>AmdProcessorInitPeim</code> alongside the full AB350M Matisse V9 closure therefore does not change the no-POST outcome seen in test 20. The remaining unflashed lower-risk PEI-only candidates are the microcode-only <code>8m-s2nobra-mem-ice-mts</code> (<code>db61e735…</code>) and the <code>nopsp</code>/<code>min</code> V9 variants (<code>e184570f…</code>, <code>ab90bd01…</code>); static analysis still points to the missing family-17h PSP/ABL boot stack as the fundamental blocker.</p>
+<h2 id="test-22--ryzen-5-3600-on-8m-s2nobra-mem-ice-mts-db61e735-still-no-post-2026-12-17">Test 22 — Ryzen 5 3600 on <code>8m-s2nobra-mem-ice-mts</code> (<code>db61e735…</code>): still no POST (2026-12-17)</h2>
+<p>Clip-flashed (<code>flashrom -p ch341a_spi</code>, full 8 MiB erase then write with verification skipped) and powered the mule with the Ryzen 5 3600 still installed. No boot: NumLock/keyboard unresponsive, fan at nominal speed (not full blast), no video/OS reported. Adding the Matisse microcode table to the proven test-18 V1 base therefore does not POST the 3600. The remaining unflashed lower-risk PEI-only candidates are <code>8m-mts-v9-nopsp</code> (<code>e184570f…</code>) and <code>8m-mts-v9-min</code> (<code>ab90bd01…</code>); static analysis still points to the missing family-17h PSP/ABL boot stack as the fundamental blocker.</p>
 
 </article>
 <section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
@@ -603,6 +605,7 @@ and  DWORD PTR [rsi], 0xff3fffff   ; clears SpiAccessMacRomEn|SpiHostAccessRomEn
 <li class="lvl2"><a href="#test-19--ryzen-5-3600-on-52d0491b-no-post-gen-1-image-lacks-matisse-microcode-and-matisse-capable-agesa-2026-12-17">Test 19 — Ryzen 5 3600 on 52d0491b…: no POST; Gen 1 image lacks Matisse microcode and Matisse-capable AGESA (2026-12-17)</a></li>
 <li class="lvl2"><a href="#test-20--ryzen-5-3600-on-8m-mts-v9-c71f67ff-still-no-post-2026-12-17">Test 20 — Ryzen 5 3600 on 8m-mts-v9 (c71f67ff…): still no POST (2026-12-17)</a></li>
 <li class="lvl2"><a href="#test-21--ryzen-5-3600-on-8m-mts-v9-mcu-f5d78216-still-no-post-2026-12-17">Test 21 — Ryzen 5 3600 on 8m-mts-v9-mcu (f5d78216…): still no POST (2026-12-17)</a></li>
+<li class="lvl2"><a href="#test-22--ryzen-5-3600-on-8m-s2nobra-mem-ice-mts-db61e735-still-no-post-2026-12-17">Test 22 — Ryzen 5 3600 on 8m-s2nobra-mem-ice-mts (db61e735…): still no POST (2026-12-17)</a></li>
 </ul></nav>
 </div>
 <footer class="footer">

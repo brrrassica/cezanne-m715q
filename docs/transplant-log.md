@@ -876,7 +876,7 @@ only the count byte and table immediate in the TE image. Existing family 15h
 patches and modules stay unchanged.
 
 Candidates built (all 8 MiB, all include ICE Full Speed defaults with fixed
-`LastCheckSum`; hardware results for the first two are in tests 20–21
+`LastCheckSum`; hardware results for the first three are in tests 20–22
 below):
 
 | Image | What it changes | sha256 |
@@ -918,3 +918,15 @@ unflashed lower-risk PEI-only candidates are the microcode-only
 `8m-s2nobra-mem-ice-mts` (`db61e735…`) and the `nopsp`/`min` V9 variants
 (`e184570f…`, `ab90bd01…`); static analysis still points to the missing
 family-17h PSP/ABL boot stack as the fundamental blocker.
+
+## Test 22 — Ryzen 5 3600 on `8m-s2nobra-mem-ice-mts` (`db61e735…`): still no POST (2026-12-17)
+
+Clip-flashed (`flashrom -p ch341a_spi`, full 8 MiB erase then write with
+verification skipped) and powered the mule with the Ryzen 5 3600 still
+installed. No boot: NumLock/keyboard unresponsive, fan at nominal speed
+(not full blast), no video/OS reported. Adding the Matisse microcode table
+to the proven test-18 V1 base therefore does not POST the 3600. The remaining
+unflashed lower-risk PEI-only candidates are `8m-mts-v9-nopsp`
+(`e184570f…`) and `8m-mts-v9-min` (`ab90bd01…`); static analysis still
+points to the missing family-17h PSP/ABL boot stack as the fundamental
+blocker.
