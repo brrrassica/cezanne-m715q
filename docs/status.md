@@ -21,8 +21,10 @@ to OS) leaves `CNTRL0` bits 22/23 = 1 at runtime and
 the running OS and the clip is only for recovering a no-POST candidate.
 `AmdSpiRomProtectDxe` blanking is part of every candidate recipe from
 now on (`s2nobra` itself re-locked on boot — built before the
-discovery; `8m-v1net-s2nobra-nospi`, `7a649ece…`, is the rung-1 recipe
-with the armer gone and takes over with one clip cycle).
+discovery; `8m-v1net-s2nobra-nospi`, `7a649ece…`, the rung-1 recipe
+with the armer gone, is now on the chip: boots to OS with `CNTRL0 =
+0x0fc82105` and internal flashrom sees the W25Q64.W — the OS-flash loop
+is live).
 Blank-in-place +
 recompress into the stock slot remains the only validated modification
 recipe (shrinking disproven, tests 9–11). Serial console is shelved,
@@ -80,7 +82,7 @@ the compressed FVMAIN_COMPACT may change (tests 9–11); the 16 MiB
 | `8m-v1net-s2dinert` | control: = `s2dual` with every insert's PEI depex rewritten in place to an unsatisfiable same-size expression (`--v9-inert`); files present, never dispatched | total diff vs `s2dual` = 626 bytes, all inside the 11 depex payloads; file table/layout identical; depex parses `PUSH(FF…)×N AND×(N−1) END`; decoded DXE/VTF/main-FV walk unchanged; flashed and read back byte-identical (built-in verify + 3 clean reads; one intermediate read glitched a 2,804-byte `0x50350c–0x503fff` span 0xFF→0x00 — read-side, not write; clip contact history), **BOOTS TO OS** (test 14: POST, video, full OS boot — first image with PEI inserts ever to boot; `s2dual`/`s2dinert` differ by exactly 626 depex bytes with opposite outcomes ⇒ insert mechanics 100% valid AND tests 12–13's no-POST was **V9 dispatch**) |
 | `8m-v1net-nospi` | OS-flash unlock: = `v1net-blank` + `AmdSpiRomProtectDxe` blanked in place (the ReadyToBoot callback that clears `SpiAccessMacRomEn|SpiHostAccessRomEn` in FCH `SPI_Cntrl0`, locking the host out of the ROM at runtime) | **BOOTS TO OS; internal flashing UNLOCKED** — runtime `CNTRL0=0x0fc82105` (bits 22/23 = 1, was `0x0f082105`), PRRs still 0; `flashrom -p internal` finds the W25Q64.W and reads back (hash `af0c5b9a…`, diff vs flashed image confined to the runtime-NV regions); sole-arming-path census confirmed on hardware; `c37e135b…` |
 | `8m-v1net-s2nobra` | bisection rung 1: = `s2dual` with ONLY the two pass-1 Bristol Ridge modules depex-neutralised (`--v9-inert "SmBrPei|SocAm4BrPei"`) — 9 inserts keep donor depex | **BOOTS TO OS (test 15, first OS-side flash)** — the BR pair was the V9 dispatch killer; eligible V9 set: `AmdNbioSmuV8Pei`, `AmdNbioSmuV9Pei`, `AmdSocAm4SmPei` (MemCzPei blocked via BR-only PPI). Built before the nospi discovery → still contains the armer → boot re-locks (`CNTRL0=0x0f082105`); `8c768aa3…` |
-| `8m-v1net-s2nobra-nospi` | the rung-1 booting recipe + `AmdSpiRomProtectDxe` blanked — the go-forward port candidate | decoded-DXE diff vs `s2nobra` = exactly the 5,890 B module span → pad, PEI insert region byte-identical; `7a649ece…`, **next clip flash** (one cycle, then all further rungs OS-flashed) |
+| `8m-v1net-s2nobra-nospi` | the rung-1 booting recipe + `AmdSpiRomProtectDxe` blanked — the go-forward port base | decoded-DXE diff vs `s2nobra` = exactly the 5,890 B module span → pad, PEI insert region byte-identical; clip-flashed (single write, chip now holds it); **BOOTS TO OS, internal flashing UNLOCKED** — `CNTRL0 = 0x0fc82105` (bits 22/23 = 1), PRRs 0, `flashrom -p internal` finds the W25Q64.W; `7a649ece…` |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 `docs/transplant-log.md`.
@@ -144,14 +146,17 @@ In order:
    build predated the nospi discovery so it re-locked the arbiter on
    boot (`CNTRL0` bits 22/23 = 0 again) — expected; armer blanking is
    in every recipe from now on.
-3. Clip-flash `8m-v1net-s2nobra-nospi` (`7a649ece…` — the booting
-   rung-1 recipe minus the armer; ONE clip cycle) and verify from its
-   OS that internal access is unlocked. From then on all further
-   candidates are OS-flashed, clip only for no-POST recovery.
-4. With the go-forward base established: check the depex audit for
-   `MemAm4Pei`/`AmdMemCzPei` eligibility under the BR-inert depex state
-   (V9 memory init is the prerequisite for a 3600/Matisse attempt), then
-   consider the 3600 headless boot test on the mule.
+3. **DONE (2026-12-17, test 16).** `8m-v1net-s2nobra-nospi`
+   (`7a649ece…`) clip-flashed in one write (the CH341A's long reads are
+   unstable so no gate/verify was run; boot was the validation), boots
+   to OS, and from its OS: `CNTRL0 = 0x0fc82105` (bits 22/23 = 1), PRRs
+   zero, `flashrom -p internal` finds the W25Q64.W at `0xff800000`. The
+   clip is back to recovery-only; every further candidate is OS-flashed.
+4. **CURRENT:** with the go-forward base on the chip and unlocked,
+   check the depex audit for `AmdMemAm4Pei`/`AmdMemCzPei` eligibility
+   under the BR-inert depex state (V9 memory init is the prerequisite
+   for a 3600/Matisse attempt), then consider the 3600 headless boot
+   test on the mule.
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.
@@ -188,8 +193,10 @@ hashes of `v1`–`v7`; the `power-cap.sh` dispatch.
 place), `8m-v1net-s2dinert` (11 V9 PEI files inserted, depex
 neutralised — **boots all the way to the OS**, test 14),
 `8m-v1net-nospi` (`AmdSpiRomProtectDxe` blanked — boots to OS with
-internal SPI access unlocked) and `8m-v1net-s2nobra` (BR pair inerted —
-**boots to OS**, test 15, written via the first OS-side flash), so
+internal SPI access unlocked), `8m-v1net-s2nobra` (BR pair inerted —
+**boots to OS**, test 15, written via the first OS-side flash) and
+`8m-v1net-s2nobra-nospi` (rung-1 recipe without the armer — **boots to
+OS with internal flashing unlocked**, test 16), so
 board,
 socket, RAM, video, external flashing and recovery are functional, DXE
 module absence is harmless when no file moves, and inserted PEI files

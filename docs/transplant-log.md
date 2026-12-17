@@ -761,3 +761,22 @@ exactly the 5,890 B module span → pad, PEI insert region
 byte-identical) to take over with one clip cycle; from then on the
 bisection/port loop is OS-flash → reboot → iterate, clip only for
 no-POST recovery.
+
+## Test 16 — `8m-v1net-s2nobra-nospi` (`7a649ece…`): BOOTS TO OS, UNLOCKED (2026-12-17)
+
+The chip write itself was the saga: the CH341A adapter fails under
+sustained load (short 256 KiB reads 6/6 byte-identical, full 8 MiB
+reads consistently noisy, bus drops at the end of each burst with auto
+re-enumeration; rails healthy — 3.3 V at 3.37 V under write load, 1.8 V
+stable at 1.82 V; cable/port/cooling/reseat changes no help). The
+two-byte-exact-reads baseline gate could therefore never pass, so the
+known-good rung-1 image was written once in a single `flashrom -w`
+(erase/program are many short transactions) without a gate and without
+an independent read-back; the boot itself validated the write.
+
+**Outcome:** POST, video, OS boot. From the running OS:
+`CNTRL0 = 0x0fc82105` (bits 22/23 = 1, unlocked), PRR0–3 = 0, and
+`flashrom -p internal:laptop=this_is_not_a_laptop --flash-name` finds
+the `W25Q64.W` mapped at `0xff800000`. The chip now holds the
+go-forward port base and OS-side flashing is live again — clip is
+recovery-only for no-POST candidates.
