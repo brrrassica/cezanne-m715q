@@ -13,11 +13,11 @@ Steps:
      --v9-keep-v1 keeps the V1 AGESA PEIMs alongside the insert (both
      stacks in one PEI FV; the discriminator build for a mixed-AGESA
      no-POST).
-     --v9-inert rewrites each insert's PEI depex to an unsatisfiable
-     same-size expression, so the files stay in place (native headers,
-     native section shape, VTF/offsets untouched) but can never be
-     dispatched - the control that separates insert mechanics from V9
-     dispatch behaviour.
+     --v9-inert [REGEX] rewrites the matching inserts' PEI depex to an
+     unsatisfiable same-size expression (no argument: every insert). The
+     matching modules keep native-looking headers and sections but are
+     never dispatched - the control that separates insert mechanics from
+     V9 dispatch behaviour.
      Without it, dropped files become same-size FFS pad files (no layout
      change at all).
   2. Nested DXE FV (LZMA inside the main FV): drop matching modules,
@@ -308,7 +308,8 @@ def build_pei(rom, base, length, drops, names, donor, log_lines):
             if guid.bytes_le in existing_guids:
                 log_lines.append(f"PEI skip {nm}: GUID already present")
                 continue
-            if INERT_V9:
+            if INERT_V9 is True or (INERT_V9
+                                    and INERT_V9.search(nm)):
                 ffs = inert_depex(ffs, nm, log_lines)
             if nm in existing_names:
                 old = existing_names[nm]
@@ -399,7 +400,8 @@ KEEP_APRIORI = False
 BLANK_DXE = False  # replace DXE drops with same-size pad files (no layout shift)
 SHRINK_DXE = False  # unused; --shrink-dxe refuses at the CLI (tests 9-11)
 KEEP_V1_AGESA = False  # --v9-keep-v1: keep the V1 AGESA PEIMs alongside the V9 insert
-INERT_V9 = False  # --v9-inert: rewrite every V9 insert's PEI depex to unsatisfiable
+INERT_V9 = False  # --v9-inert [REGEX]: rewrite the matching V9 inserts'
+                  # PEI depex to unsatisfiable (no argument: every insert)
 
 
 def patch_dxe(rom, names, drops, log_lines):
@@ -515,8 +517,13 @@ def main():
             KEEP_V1_AGESA = True
             i += 1
         elif a == "--v9-inert":
-            INERT_V9 = True
-            i += 1
+            # Optional REGEX argument: inert only the matching inserts.
+            if i + 1 < len(args) and not args[i + 1].startswith("--"):
+                INERT_V9 = re.compile(args[i + 1])
+                i += 2
+            else:
+                INERT_V9 = True
+                i += 1
         elif a == "--shrink-dxe":
             print("--shrink-dxe is disabled: disproven by transplant-log "
                   "flash tests 9-11.\n"

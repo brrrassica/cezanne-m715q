@@ -612,3 +612,107 @@ This is the decisive mechanics-vs-dispatch control:
 | --- | --- |
 | boots | insert mechanics 100% valid AND the no-POST is V9 *dispatch* — the port then needs depex/sequence control of the V9 modules, not different plumbing |
 | no POST | the mere presence of these byte-native files is fatal — a walker/anti-tamper behaviour outside the audited conventions; next control would be same-size pad files at the same offsets |
+
+## Flash test 14 — s2dinert (inserts present, undispatchable): BOOTS TO OS
+
+`8m-v1net-s2dinert` (`5b2ac26d…`) — flashed clean (built-in verify plus
+three clean read-backs; one intermediate read glitched a single 2,804-byte
+free-space span at `0x50350c–0x503fff` — `0xFF` read as `0x00`, ending on
+a 4 KiB boundary, never reproduced — read-side, not write; consistent
+with the clip contact history). Clip off before power-on.
+
+Result with the A6-8570E: **POST, video, and a full OS boot** (Toshiba
+SATA SSD).
+
+This is the first image with inserted PEI files that has ever booted
+anywhere in this project (the 16 MiB `v1`–`v3` included), and the
+`s2dual`/`s2dinert` pair is a matched experiment: they differ by exactly
+626 depex bytes and have opposite outcomes. It settles both open
+questions at once:
+
+1. **Insert mechanics are fully valid.** Native-convention FFS headers,
+   `[DEPEX,TE,UI,Ver]` section chains, inserted-file placement, the
+   resized trailing pad, the ext-header pad, apriori, `PeiCore` and
+   `DxeIpl` untouched — the AMI PEI walker accepts the inserted files,
+   skips them as undeliverable, dispatches the stock PEIMs, trains
+   memory with the V1 AGESA exactly as stock, and hands off to the
+   untouched DXE volume. The `--v9-insert` pipeline
+   (`tools/ffs-assemble.py` header conventions, the 0xA2 patch, pad
+   resize, VTF preservation) is validated by a boot at last.
+2. **The tests 12–13 no-POST is V9 dispatch.** Identical files, layout
+   and V1 stack — only the depex changed, so the V9 modules can never be
+   dispatched — and it boots. The fatal behaviour is the *runtime
+   execution* of dispatched V9 modules (8 of 11 were
+   dispatch-eligible: the two Bristol Ridge pass-1 modules, the 299 KB
+   `AmdMemCzPei`, `AmdNbioSmuV8/9Pei`, `AmdSocAm4SmPei`), not their
+   presence, not the headers, and not the V1 handoff.
+
+Port consequence: the 8 MiB mixed-AGESA route is **alive**. The road to
+Matisse is depex/sequence control of the V9 closure — bisect which
+dispatched module(s) kill the Gen 1 PEI, keep those suppressed, and get
+the memory-relevant closure running in a working order. First bisection
+rung: `8m-v1net-s2nobra` (`8c768aa3…`), built with the new
+`--v9-inert REGEX` form: identical to `s2dual` except only the two
+pass-1 Bristol Ridge modules (`AmdCpmSocAm4SmBrPei`, `AmdSocAm4BrPei`)
+are depex-neutralised — 9 inserts keep their donor depex. Verified:
+diff vs `s2dual` = 32 bytes, both 16-byte spans inside exactly those two
+depex payloads. Predicted eligibility from the depex cross-reference:
+inerting `AmdSocAm4BrPei` also blocks `AmdMemCzPei` (its PPI `cf9f89c0`
+has no other in-image producer), leaving `AmdNbioSmuV8Pei`,
+`AmdNbioSmuV9Pei` and `AmdSocAm4SmPei` as the dispatch-eligible set
+(subject to mutual/circular dependencies among them). Boots → the BR
+pair (or its cascade) was the killer and a plausible port configuration
+already exists; no POST → the killer is among the SMU/Soc trio.
+
+## OS flashing campaign — the blocker is `AmdSpiRomProtectDxe`
+
+Rationale (user): every SOIC-8 clip cycle risks the pad contacts, and
+the mule now boots to OS — flashing from the running OS removes the
+clip from the loop entirely, except for recovery.
+
+Empirical chain, mule running `s2dinert` (test 14, Debian 13, pve
+kernel, lockdown `none`, flashrom 1.4.0 installed):
+
+1. `flashrom -p internal`: finds chipset "AMD FP4" (LPC 1022:790e, SPI
+   BAR at `0xfec10000`), then **"No EEPROM/flash device found"** — even
+   RDID never reaches the chip.
+2. Root cause visible in `SPI_Cntrl0` (`SPI BAR+0x00 = 0x0f082105`):
+   **`SpiAccessMacRomEn=0` (bit 22) and `SpiHostAccessRomEn=0` (bit
+   23)** — the FCH arbiter rejects *all* host-originated ROM access.
+   This is an arbiter-level lockdown, not chip SRWD bits and not PRRs
+   (the protected-range registers at `0x70`–`0x7c` are all zero).
+3. A host poke cannot undo it: RMW of CNTRL0 setting bits 22/23 reads
+   back unchanged — the write is discarded above the host.
+4. Static census over all 347 decoded-DXE + 96 PEI modules (SPI BAR
+   immediate `0xfec10000` × the clear-masks `0xff3fffff`/`0xffbfffff`):
+   the only module whose code performs the exact arming is
+   **`AmdSpiRomProtectDxe`** (`c178e415…`, 5,890 B). Disassembly of its
+   ReadyToBoot callback (event GUID `7ce88fb3…` = gEfiEventReadyToBoot):
+
+   ```
+   mov  esi, 0xfec10000
+   and  DWORD PTR [rsi], 0xff3fffff   ; clears SpiAccessMacRomEn|SpiHostAccessRomEn
+   ...  ; SPI_CS bits at 0xfec1001d (|0x8, |0x20)
+   ...  ; range table programming via protocol + stack args (0xa70 table)
+   ```
+
+   The `0xff3fffff` sites in `FchDxe`/`FchSmmInit`/`AmdAgesaDxeDriver`
+   decoded as a *different* mechanism — the shared FCH library's LPC
+   ROM-window tables (`edx=0xa1, r8d=0x83, 0x400000` ranges through a
+   helper call), not CNTRL0 writes. `LEMSetFlashProtectedRange` never
+   touches the SPI BAR immediate. So there is exactly one arming path.
+
+5. Control build **`8m-v1net-nospi`** (`c37e135b…`): the booting
+   `v1net-blank` recipe plus `AmdSpiRomProtectDxe` blanked in place
+   (`--drop AmdSpiRomProtectDxe --dxe-blank`; the module is not in the
+   DXE apriori and nothing depends on anything it installs — the
+   `e857caf6…` GUID in its depex is an input, referenced by a dozen
+   other modules as a dependency). Verified: decoded-DXE diff vs
+   `v1net-blank` = exactly the 5,890 B module file replaced by a pad
+   file, everything else byte-identical; stock slot recompressed.
+
+| `v1net-nospi` boot result | consequence |
+| --- | --- |
+| boots, `SpiHostAccessRomEn=1` at runtime, internal flashrom finds chip | OS flashing unlocked: from here on, clips only for recovery; `s2nobra` flashes from the OS |
+| boots, but bits still 0 | a second armer exists (PSP or an SMM module) — next census: disassemble `FchSmmInit`/`SmiFlash`/`FlashDriverSmm` BAR sites |
+| no POST | the module does something else load-bearing at ReadyToBoot — restore, rethink |

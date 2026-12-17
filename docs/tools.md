@@ -195,11 +195,15 @@ both modes and recompressed into its existing slot. Everything else is
 copied byte-for-byte.
 
 `--v9-keep-v1` keeps the stock V1 AGESA PEIMs alongside the insert, and
-`--v9-inert` rewrites each inserted module's PEI depex to an
-unsatisfiable expression of the same byte length — the files stay in the
-FV with native-shaped headers and sections but can never be dispatched
-(the `8m-v1net-s2dinert` mechanics-vs-dispatch control). Inserted
-headers are verified against native conventions by
+`--v9-inert [REGEX]` rewrites the matching inserted modules' PEI depex to
+an unsatisfiable expression of the same byte length (no argument: every
+insert) — the files stay in the FV with native-shaped headers and
+sections but can never be dispatched. Used with no argument for the
+`8m-v1net-s2dinert` mechanics-vs-dispatch control (test 14: it boots,
+proving the mechanics and the V9-dispatch theory), and with
+`--v9-inert "SmBrPei|SocAm4BrPei"` for the `8m-v1net-s2nobra` bisection
+rung (diff vs `s2dual`: 32 bytes, exactly the two BR depex payloads).
+Inserted headers are verified against native conventions by
 `tools/ffs-audit-headers.py`; depex satisfiability (PPI producers) is
 analysed by `tools/ffs-audit-depex.py`.
 
