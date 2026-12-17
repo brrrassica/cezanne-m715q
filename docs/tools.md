@@ -19,7 +19,8 @@ and `tools/tests/test-power-cap.sh` are executable.
 | `sio-mem-compare.py` | Compare Super I/O and memory-training modules, strings, body hashes and ITE access signatures | no |
 | `psp-dir.py` | List AMD PSP directories, payload sizes and flash ranges in a SPI image | no |
 | `size-budget.py` | Report and prune the PEI/DXE module budget of a UEFIExtract tree | no |
-| `gen1-build.py` | Build 8 MiB Gen 1 images: drop modules, optionally insert the V9 PEI closure | yes (writes a ROM) |
+| `gen1-build.py` | Build 8 MiB Gen 1 images: drop modules, optionally insert/replace the V9 PEI closure (manifest mode or Gen2 regex set) | yes (writes a ROM) |
+| `inject-microcode.py` | Add Matisse/Cezanne microcode patches to the Gen 1 `AmdProcessorInitPeim` table in free PEI pad space | yes (writes a ROM) |
 | `build-site.py` | Build the static GitHub Pages site in `site/` from `README.md` and `docs/` | no |
 | `ffs-assemble.py` | Build a full FFS file from a UEFIExtract module tree | no |
 | `ffs-replace.py` | Replace one FFS file inside an FV, including inside LZMA DXE volumes | no |
@@ -207,6 +208,18 @@ Setup bytes) so the BIOS integrity check stays silent. `--no-defaults` skips
 the patch for byte-exact reproduction of older images. cTDP has no Gen 1
 control to default (see `ctdp.md`).
 
+`--v9-manifest FILE` selects an explicit list of donor PEI modules (one
+module GUID or unique name per line, `#` comments) instead of the built-in
+name regex. In manifest mode a donor module whose GUID already exists in the
+base replaces that base module (matched by GUID, so family variants with the
+same name stay distinct); other modules are inserted. This is the AB350M
+Matisse closure mode (`manifests/ab350m-matisse*.txt`). The matching tree
+index and assembly are GUID-based (`ffs-assemble.py`'s `assemble_dir`).
+
+`--v9-keep-cpu-init` keeps only the V1 `AmdProcessorInitPeim` (normally
+removed with `AmdInitPostPeim`) so a microcode-injected loader can remain
+alongside the V9 stack (`8m-mts-v9-mcu`).
+
 `--v9-keep-v1` keeps the stock V1 AGESA PEIMs alongside the insert, and
 `--v9-inert [REGEX]` rewrites the matching inserted modules' PEI depex to
 an unsatisfiable expression of the same byte length (no argument: every
@@ -239,6 +252,26 @@ early and hides the files after the DXE file (flash test 10: setup OK,
 boot launch dead), and a shrunk section inside a stock-sized file does not
 even POST (flash test 11). Blanked modules free ~86 KB inside the stock
 slot instead, which is the insertion budget for stream growth.
+
+### `inject-microcode.py` — add AMD microcode patches
+
+```sh
+python3 tools/inject-microcode.py <base-rom> <out-rom> <patch-body.bin> [...]
+```
+
+Finds `AmdProcessorInitPeim` in the PEI FV, appends a new pointer table and
+the patch bodies (8-byte aligned) in the trailing PEI pad as a freeform FFS
+file with one raw section, shrinks the pad, and patches the TE count byte
+(stock 2 → N) and the table-address immediate. Validates that the stock
+count/table/immediate match, that the FV walks cleanly, and that table
+pointers and blob bytes read back correctly. Existing family 15h patches
+are preserved. Example (Matisse patch from AB350M):
+
+```sh
+python3 tools/inject-microcode.py roms/m715q-8m-s2nobra-mem-ice-nospi.rom \
+  roms/m715q-8m-s2nobra-mem-ice-mts.rom \
+  "donors/asrock-ab350m-hdv-10.50/AB35HDV10.50.dump/31 AMD microcode/body.bin"
+```
 
 ## Documentation site
 

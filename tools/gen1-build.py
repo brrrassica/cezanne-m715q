@@ -122,6 +122,7 @@ V9_PEI_KEEP = re.compile(r"(Am4|Czn|Mts|Zen3|Mem|Nbio|Smu|Fabric)")
 # Family tags as they actually appear in donor module names (CamelCase or
 # acronym): Rn/Rv/Zp/Ssp/RN/RV/ZP/SSP/VMR.
 V9_PEI_DROP = re.compile(r"(Rn|Rv|Zp|Ssp|RN|RV|ZP|SSP|Vmr|VMR|Summit|Raven|Renoir)")
+MANIFEST = None  # --v9-manifest FILE: explicit donor module GUIDs/names to insert or replace
 
 VERBOSE = False
 
@@ -277,7 +278,8 @@ def build_pei(rom, base, length, drops, names, donor, log_lines):
         if is_pad(e["guid"]):
             continue  # pads are rebuilt from scratch
         if any(r.search(nm) for r in drops) \
-                or (donor and not KEEP_V1_AGESA and V1_AGESA_PEI.search(nm)):
+                or (donor and not KEEP_V1_AGESA and V1_AGESA_PEI.search(nm)
+                    and not (KEEP_CPU_INIT and nm == "AmdProcessorInitPeim")):
             log_lines.append(f"PEI drop {nm or str(uuid.UUID(bytes_le=e['guid']))} "
                              f"({e['size']} B)")
             continue
@@ -306,8 +308,8 @@ def build_pei(rom, base, length, drops, names, donor, log_lines):
     if donor:
         existing_guids = {e["guid"] for e in keep}
         existing_names = {e["name"]: e for e in keep if e["name"]}
-        cand = []
-        seen = set()
+        # Index every PEI module in the donor tree by GUID and by name.
+        donor_mods = []
         for dp, dn, _ in os.walk(donor):
             for d in dn:
                 if not re.match(r"^\d+ ", d):
@@ -319,40 +321,74 @@ def build_pei(rom, base, length, drops, names, donor, log_lines):
                 if "Type: File" not in txt or "Subtype: PEI" not in txt:
                     continue
                 nm = re.sub(r"^\d+ ", "", d)
+                g = re.search(r"File GUID: (\S+)", txt)
+                if g:
+                    donor_mods.append((nm, g.group(1).upper(),
+                                       os.path.join(dp, d)))
+        if MANIFEST is not None:
+            specs = []
+            for line in open(MANIFEST):
+                line = line.split("#", 1)[0].strip()
+                if line:
+                    specs.append(line.upper())
+            cand = []
+            seen = set()
+            for spec in specs:
+                hits = [(nm, g, path) for nm, g, path in donor_mods
+                        if g == spec or nm.upper() == spec]
+                if not hits:
+                    raise SystemExit(f"--v9-manifest: no donor module matches {spec}")
+                if len(hits) > 1 and not spec.count("-"):
+                    raise SystemExit(f"--v9-manifest: ambiguous name {spec}: {hits}")
+                nm, g, path = hits[0]
+                if g in seen:
+                    continue
+                seen.add(g)
+                cand.append((nm, g, path))
+        else:
+            cand = []
+            seen = set()
+            for nm, g, path in sorted(donor_mods):
                 if not V9_PEI_KEEP.search(nm) or V9_PEI_DROP.search(nm):
                     continue
-                g = re.search(r"File GUID: (\S+)", txt)
-                if not g or g.group(1).upper() in seen:
+                if g in seen:
                     continue
-                seen.add(g.group(1).upper())
-                cand.append(nm)
-        for nm in sorted(cand):
+                seen.add(g)
+                cand.append((nm, g, path))
+        for nm, want_g, mod_path in cand:
             try:
-                ffs, guid, subtype, ftype = ffsa.assemble_module(donor, nm, 0x06)
+                ffs, guid, subtype, ftype = ffsa.assemble_dir(mod_path, 0x06)
             except (FileNotFoundError, ValueError) as exc:
                 log_lines.append(f"PEI skip {nm}: {exc}")
                 continue
+            if str(guid).upper() != want_g:
+                raise SystemExit(f"donor GUID mismatch for {nm}: {guid} != {want_g}")
             # ffsa builds an EDK2 checksum (header sums to 0); AMI headers
             # sum to 0xA2.
             ffs = bytearray(ffs)
             ffs[0x10] = (ffs[0x10] + 0xA2) & 0xFF
             ffs = bytes(ffs)
             if guid.bytes_le in existing_guids:
-                log_lines.append(f"PEI skip {nm}: GUID already present")
-                continue
+                if MANIFEST is None:
+                    log_lines.append(f"PEI skip {nm}: GUID already present")
+                    continue
+                # Explicit manifest entry: replace the base module in place
+                # by GUID (names can be ambiguous between family variants).
+                old = next((e for e in keep if e["guid"] == guid.bytes_le), None)
+                if old is not None:
+                    keep.remove(old)
+                    log_lines.append(f"PEI replace {nm}: removed old "
+                                     f"{old['size']} B, inserting {len(ffs)} B")
+                else:
+                    # An earlier manifest entry already inserted this GUID.
+                    continue
+            else:
+                log_lines.append(f"PEI insert {nm}: {len(ffs)} B")
             if INERT_V9 is True or (INERT_V9
                                     and INERT_V9.search(nm)):
                 ffs = inert_depex(ffs, nm, log_lines)
             elif DEPEX_SUBS:
                 ffs = sub_depex(ffs, nm, DEPEX_SUBS, log_lines)
-            if nm in existing_names:
-                old = existing_names[nm]
-                keep.remove(old)
-                existing_guids.discard(old["guid"])
-                log_lines.append(f"PEI replace {nm}: removed old "
-                                 f"{old['size']} B, inserting {len(ffs)} B")
-            else:
-                log_lines.append(f"PEI insert {nm}: {len(ffs)} B")
             inserted.append(ffs)
             existing_guids.add(guid.bytes_le)
         ins_guids = [bytes(f[0:16]) for f in inserted]
@@ -509,6 +545,7 @@ def apply_default_settings(rom, log_lines):
 
 
 KEEP_V1_AGESA = False  # --v9-keep-v1: keep the V1 AGESA PEIMs alongside the V9 insert
+KEEP_CPU_INIT = False  # --v9-keep-cpu-init: keep only V1 AmdProcessorInitPeim (microcode loader)
 INERT_V9 = False  # --v9-inert [REGEX]: rewrite the matching V9 inserts'
                   # PEI depex to unsatisfiable (no argument: every insert)
 DEPEX_SUBS = []  # --v9-depex-sub OLD=NEW (UUID or 8-hex prefix), repeatable
@@ -599,7 +636,7 @@ def patch_dxe(rom, names, drops, log_lines):
 
 
 def main():
-    global VERBOSE, KEEP_APRIORI, BLANK_DXE, KEEP_V1_AGESA, INERT_V9, DEPEX_SUBS, APPLY_DEFAULTS
+    global VERBOSE, KEEP_APRIORI, BLANK_DXE, KEEP_V1_AGESA, KEEP_CPU_INIT, INERT_V9, DEPEX_SUBS, APPLY_DEFAULTS, MANIFEST
     args = sys.argv[1:]
     drops = []
     donor = tree = None
@@ -613,6 +650,10 @@ def main():
             i += 2
         elif a == "--v9-insert":
             donor = args[i + 1]
+            i += 2
+        elif a == "--v9-manifest":
+            global MANIFEST
+            MANIFEST = args[i + 1]
             i += 2
         elif a == "--tree":
             tree = args[i + 1]
@@ -628,6 +669,9 @@ def main():
             i += 1
         elif a == "--v9-keep-v1":
             KEEP_V1_AGESA = True
+            i += 1
+        elif a == "--v9-keep-cpu-init":
+            KEEP_CPU_INIT = True
             i += 1
         elif a == "--v9-depex-sub":
             spec = args[i + 1]

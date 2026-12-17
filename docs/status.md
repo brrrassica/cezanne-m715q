@@ -3,40 +3,25 @@
 Snapshot: 2026-12-17. This file is the single place that answers "where are
 we?" Update it whenever a workstream changes state.
 
-**One-line status:** test 18 (`8m-s2nobra-mem-ice-nospi`, `52d0491b…`)
-boots clean with **ICE Performance Modes = Full Speed** by default (no
-Error 162; fan full tilt; `LastCheckSum` maintained by the builder).
-**cTDP 45 W cannot be defaulted in the current Gen 1 8 MiB image** — the
-Gen 1 DXE has no `CbsSetupDxe` and no cTDP/PPT/TDC/EDC controls; only the
-Gen 2 donor `CbsSetupDxeZP` has them, so cTDP is deferred.
-Previously: test 14 changed everything: **the first image with
-inserted PEI files boots to OS** — `8m-v1net-s2dinert` (`5b2ac26d…`, the
-`s2dual` V9 insert with every insert's depex neutralised) POSTs, has
-video and boots the OS, while `s2dual` (same files, only the depex
-different) does not POST. Insert mechanics are 100% valid and tests
-12–13's failure was **V9 dispatch**, not headers or the V1 handoff. The
-port continues by depex/sequence control. **Test 15 answered rung 1:
-`8m-v1net-s2nobra` (`8c768aa3…`) BOOTS TO OS — the two pass-1 Bristol
-Ridge modules were the V9 dispatch killer**, and the mixed-AGESA PEI is
-the go-forward port base. Separately, **OS flashing is now
-unlocked**: the runtime SPI lockdown (`SpiHostAccessRomEn=0`, unfixable
-from the host) was armed by `AmdSpiRomProtectDxe`'s ReadyToBoot
-callback; blanking that module (`8m-v1net-nospi`, `c37e135b…` — boots
-to OS) leaves `CNTRL0` bits 22/23 = 1 at runtime and
-`flashrom -p internal` reads the chip, so images are now flashed from
-the running OS and the clip is only for recovering a no-POST candidate.
-`AmdSpiRomProtectDxe` blanking is part of every candidate recipe from
-now on (`s2nobra` itself re-locked on boot — built before the
-discovery; `8m-v1net-s2nobra-nospi`, `7a649ece…`, the rung-1 recipe
-with the armer gone, is now on the chip: boots to OS with `CNTRL0 =
-0x0fc82105` and internal flashrom sees the W25Q64.W — the OS-flash loop
-is live).
-Blank-in-place +
-recompress into the stock slot remains the only validated modification
-recipe (shrinking disproven, tests 9–11). Serial console is shelved,
-the A8-9600 stays eliminated, the board does not POST with clip
-attached, and the power-cap work is researched and scaffolded, not
-enforced.
+**One-line status:** the Ryzen 5 3600 does **not** POST on test 18
+(`8m-s2nobra-mem-ice-nospi`, `52d0491b…`) — that image still boots the
+A6-8570E cleanly. Root cause from firmware: the Gen 1 image has no Matisse
+microcode and only a partial V9/RV AGESA set. Five 8 MiB candidates are now
+built and awaiting flash with the 3600 still installed: Matisse microcode on
+the test-18 base (`db61e735…`), a Matisse-focused AB350M V9 PEI closure
+(`8m-mts-v9-min`, `ab90bd01…`), the full AB350M closure without/with its
+PSP PEIMs (`8m-mts-v9-nopsp` `e184570f…`, `8m-mts-v9` `c71f67ff…`), and
+`8m-mts-v9-mcu` (`f5d78216…`, full closure plus kept V1 microcode loader
+with the Matisse patch). All include ICE Full Speed defaults with repaired
+`LastCheckSum`; none has been flashed or hardware-tested yet.
+
+Earlier milestones: test 14 proved inserted PEI files are structurally
+accepted (`s2dinert` boots); test 15 found the two Bristol Ridge V9 modules
+were the dispatch killer (`s2nobra` boots); test 16 unlocked OS-side
+flashing by blanking `AmdSpiRomProtectDxe`; test 17 made selected V9
+memory-init modules dispatchable and still booted the A6; test 18 defaulted
+ICE Performance Modes to Full Speed without Error 162. cTDP 45 W cannot be
+defaulted in the current Gen 1 DXE (no `CbsSetupDxe`/cTDP strings).
 
 ## Workstreams
 
@@ -91,6 +76,12 @@ the compressed FVMAIN_COMPACT may change (tests 9–11); the 16 MiB
 | `8m-v1net-s2nobra-nospi` | the rung-1 booting recipe + `AmdSpiRomProtectDxe` blanked — first unlock-from-OS base | decoded-DXE diff vs `s2nobra` = exactly the 5,890 B module span → pad, PEI insert region byte-identical; clip-flashed; **BOOTS TO OS, internal flashing UNLOCKED** — `CNTRL0 = 0x0fc82105` (bits 22/23 = 1), PRRs 0, `flashrom -p internal` finds the W25Q64.W; `7a649ece…` |
 | `8m-v1net-s2nobra-mem-nospi` | `s2nobra-nospi` + all four depex-blocked V9 memory modules unblocked (`--v9-depex-sub`: `977f787b`, `cf9f89c0`, `d030fc8c`, `f9c1ef1c` → external `01f34d25`; those GUIDs occur only in depex, never code) — V9 memory-init closure dispatchable alongside V1 | diff vs `s2nobra-nospi` = exactly 4 × 16-byte depex spans; OS-flashed, **BOOTS TO OS** (test 17), internal access stays unlocked; `7679a958…` |
 | `8m-s2nobra-mem-ice-nospi` | `s2nobra-mem-nospi` + default settings: ICE Performance Modes = Full Speed in live Setup and nested `StdDefaults/Setup` (both NVAR stores), with matching `LastCheckSum` updates | diff vs `7679a958…` = 4 ICE bytes (`0x2C` = 2) + 4 `LastCheckSum` bytes; OS-flashed and verified; **BOOTS TO OS WITHOUT Error 162**, fan full speed, runtime store #1 `Setup[44]=2`, `LastCheckSum=0x0128`, `SetupDataChecksumError=0`; `52d0491b…` |
+
+| `8m-s2nobra-mem-ice-mts` | test 18 base + Matisse microcode injected into `AmdProcessorInitPeim` table in the PEI pad | Matisse patch `0x00870F10`/`0x08701035` added to table (count 2→3); family 15h entries untouched; only TE count/immediate + trailing pad changed; built, unflashed; `db61e735…` |
+| `8m-mts-v9-min` | stock v0 + Matisse-focused AB350M V9 PEI closure (V1 AGESA removed, Soc family modules omitted except Mts, one depex alias `798cf784`) | 42 donor modules replace/insert (`manifests/ab350m-matisse-min.txt`); `MemDetect` replaced with V9 version; all Matisse modules depex-satisfied, only old V1/recovery/FchMulti blocked; pad ~726 KB; built, unflashed; `ab90bd01…` |
+| `8m-mts-v9-nopsp` | full Matisse AB350M closure minus its PSP PEIMs, `977f787b` aliased to pass-1 PPI | 44 donor modules; keeps Gen 1 `iTpmPei`/PSP untouched; Matisse modules depex-satisfied; pad ~613 KB; built, unflashed; `e184570f…` |
+| `8m-mts-v9` | full Matisse AB350M V9 PEI closure incl. all five family SoC modules, AB350M PSP PEIMs, FCH wrappers, `MemDetect` | 47 donor modules (`manifests/ab350m-matisse.txt`); V1 `AmdProcessorInitPeim`/`AmdInitPostPeim` removed; all Matisse modules depex-satisfied; only pre-existing `FchMultiFchPei` (`c076ec1b`) and V1/recovery modules blocked; pad ~558 KB; built, unflashed; `c71f67ff…` |
+| `8m-mts-v9-mcu` | `8m-mts-v9` + V1 `AmdProcessorInitPeim` retained and injected with Matisse microcode | 47 donor modules plus kept V1 CPU-init file (count 2→3, new table in pad); files 121; pad ~154 KB; built, unflashed; `f5d78216…` |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 `docs/transplant-log.md`.
@@ -168,11 +159,16 @@ In order:
    `01f34d25`; built `8m-v1net-s2nobra-mem-nospi` (`7679a958…`),
    OS-flashed, **BOOTS TO OS** on the A6-8570E with internal access
    unlocked.
-5. **CURRENT:** 3600/Matisse headless boot attempt on the mule with
-   `52d0491b…` on the chip (CPU swap required; check POST/OS arrival
-   over SSH). ICE Full Speed default is verified clean; cTDP 45 W is not
-   available in the current Gen 1 DXE and stays deferred until a V9 CBS DXE
-   transplant or SMU path is validated.
+5. **CURRENT:** 3600 attempt on `52d0491b…` gave no POST (test 19).
+   Flash the prepared Matisse candidates with the 3600 left installed (clip
+   recovery while no OS is reachable), two independent read-backs per
+   write, and check for POST/SSH after each. Highest-evidence order: try
+   `8m-mts-v9` (`c71f67ff…`) and `8m-mts-v9-mcu` (`f5d78216…`) first; then
+   `8m-mts-v9-nopsp` (`e184570f…`) / `8m-mts-v9-min` (`ab90bd01…`); keep
+   `8m-s2nobra-mem-ice-mts` (`db61e735…`) as the low-risk microcode-only
+   probe because it preserves the proven test-18 base. Do not pursue
+   Cezanne/5600G until a Matisse image boots. cTDP 45 W stays deferred until
+   a V9 CBS DXE transplant or SMU path is validated.
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.

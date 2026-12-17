@@ -194,7 +194,36 @@ Two AMD microcode patches are nested inside `AmdProcessorInitPeim`:
 | `0x00006601` | `0x0600611A` | 2018-01-26 | 17,992 |
 
 Both are family 15h (`0x06xxxxxx`) parts. There is **no Zen microcode** in
-this image.
+this image (the stock image therefore cannot patch Matisse/Cezanne).
+
+### Embedded loader layout (TE offsets inside `AmdProcessorInitPeim`)
+
+`AmdProcessorInitPeim` is FFS file GUID `DE3E049C-A218-4891-8658-5FC0FA7D4C78`
+at `0x6ca548`; its TE image starts at `0x6ca58c` (file + `0x44`, after the
+PEI depex and TE section headers). Runtime address = flash offset +
+`0xFF800000`.
+
+| Field | TE offset | Stock value | Meaning |
+| --- | ---: | --- | --- |
+| patch pointer table | `0x2a304` | `[0xfff27cc4, 0xfff26f74, 0]` | pointers to patch `0x6601`, patch `0x6600` |
+| entry count byte | `0x2b314` | `2` | copied to `*arg2` by callback at TE `0x51108` |
+| callback table immediate | `0x5111a` | `90 48 ef ff` (`0xffef4890`) | `movl $table,(%eax)` |
+| patch loader | `0x3b8ab` | — | walks `count` entries, calls selector and writer |
+| selector | `0x3b702` | — | compares header word `[patch+0x18]` with CPUID-derived signature |
+| writer | `0x3b873` | — | writes patch address to MSR `0xc0010020`, verifies patch level via MSR `0x8b` against `[patch+4]` |
+
+The selector is CPU/header driven: Matisse CPUID `0x00870F10` maps to header
+word `0x8710`, which is present in the AB350M donor's Matisse patch.
+`tools/inject-microcode.py` adds entries by placing a new pointer table and
+patch bodies in free PEI FV space (in the trailing pad) and patching the
+count byte and table immediate only; the stock 15h patches stay.
+
+Donor microcode found in AB350M-HDV 10.50 (raw bodies): Matisse `0x00870F10`
+rev `0x08701035` (3200 B, sha256 `61636f89…97586aa5`) at flash `0x603200`,
+and Cezanne `0x00A50F00` rev `0x0A500014` (5568 B) at `0x8FFF00`. The donor
+also carries its microcode load path in DXE (`AmdCcx*Dxe` references MSR
+`0xc0010020`), whereas its PEI AGESA V9 stack has no monolithic
+`AmdProcessorInitPeim`.
 
 ## AGESA and platform identity
 

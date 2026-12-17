@@ -48,6 +48,14 @@ def assemble_module(root, name, ftype=None):
     mod = find_module(root, name)
     if not mod:
         raise FileNotFoundError(f"module {name!r} not found under {root}")
+    return assemble_dir(mod, ftype)
+
+
+def assemble_dir(mod, ftype=None):
+    """Like assemble_module, but `mod` is the module's dump directory.
+    Needed when a donor has several modules with the same name (family
+    variants distinguished by GUID)."""
+    name = os.path.basename(mod)
     guid, subtype = read_info(mod)
     if guid is None:
         raise ValueError(f"no File GUID for {name}")

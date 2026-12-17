@@ -655,7 +655,59 @@
 </tr>
 </tbody>
 </table>
-<p>Both are family 15h (<code>0x06xxxxxx</code>) parts. There is <strong>no Zen microcode</strong> in this image.</p>
+<p>Both are family 15h (<code>0x06xxxxxx</code>) parts. There is <strong>no Zen microcode</strong> in this image (the stock image therefore cannot patch Matisse/Cezanne).</p>
+<h3 id="embedded-loader-layout-te-offsets-inside-amdprocessorinitpeim">Embedded loader layout (TE offsets inside <code>AmdProcessorInitPeim</code>)</h3>
+<p><code>AmdProcessorInitPeim</code> is FFS file GUID <code>DE3E049C-A218-4891-8658-5FC0FA7D4C78</code> at <code>0x6ca548</code>; its TE image starts at <code>0x6ca58c</code> (file + <code>0x44</code>, after the PEI depex and TE section headers). Runtime address = flash offset + <code>0xFF800000</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th style="text-align: right;">TE offset</th>
+<th>Stock value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>patch pointer table</td>
+<td style="text-align: right;"><code>0x2a304</code></td>
+<td><code>[0xfff27cc4, 0xfff26f74, 0]</code></td>
+<td>pointers to patch <code>0x6601</code>, patch <code>0x6600</code></td>
+</tr>
+<tr>
+<td>entry count byte</td>
+<td style="text-align: right;"><code>0x2b314</code></td>
+<td><code>2</code></td>
+<td>copied to <code>*arg2</code> by callback at TE <code>0x51108</code></td>
+</tr>
+<tr>
+<td>callback table immediate</td>
+<td style="text-align: right;"><code>0x5111a</code></td>
+<td><code>90 48 ef ff</code> (<code>0xffef4890</code>)</td>
+<td><code>movl $table,(%eax)</code></td>
+</tr>
+<tr>
+<td>patch loader</td>
+<td style="text-align: right;"><code>0x3b8ab</code></td>
+<td>—</td>
+<td>walks <code>count</code> entries, calls selector and writer</td>
+</tr>
+<tr>
+<td>selector</td>
+<td style="text-align: right;"><code>0x3b702</code></td>
+<td>—</td>
+<td>compares header word <code>[patch+0x18]</code> with CPUID-derived signature</td>
+</tr>
+<tr>
+<td>writer</td>
+<td style="text-align: right;"><code>0x3b873</code></td>
+<td>—</td>
+<td>writes patch address to MSR <code>0xc0010020</code>, verifies patch level via MSR <code>0x8b</code> against <code>[patch+4]</code></td>
+</tr>
+</tbody>
+</table>
+<p>The selector is CPU/header driven: Matisse CPUID <code>0x00870F10</code> maps to header word <code>0x8710</code>, which is present in the AB350M donor's Matisse patch. <code>tools/inject-microcode.py</code> adds entries by placing a new pointer table and patch bodies in free PEI FV space (in the trailing pad) and patching the count byte and table immediate only; the stock 15h patches stay.</p>
+<p>Donor microcode found in AB350M-HDV 10.50 (raw bodies): Matisse <code>0x00870F10</code> rev <code>0x08701035</code> (3200 B, sha256 <code>61636f89…97586aa5</code>) at flash <code>0x603200</code>, and Cezanne <code>0x00A50F00</code> rev <code>0x0A500014</code> (5568 B) at <code>0x8FFF00</code>. The donor also carries its microcode load path in DXE (<code>AmdCcx*Dxe</code> references MSR <code>0xc0010020</code>), whereas its PEI AGESA V9 stack has no monolithic <code>AmdProcessorInitPeim</code>.</p>
 <h2 id="agesa-and-platform-identity">AGESA and platform identity</h2>
 <p>The only embedded AGESA version string is <strong><code>AGESAStoneyPI V1.3.0.C</code></strong>. This is the legacy AGESA V1 architecture, centred on two monolithic components:</p>
 <table>
@@ -926,6 +978,7 @@
 <li class="lvl3"><a href="#pei-fv-61c0f511-a691-4f54-974f-b9a42172ce53">PEI FV 61C0F511-A691-4F54-974F-B9A42172CE53</a></li>
 <li class="lvl3"><a href="#nvar-stores">NVAR stores</a></li>
 <li class="lvl2"><a href="#microcode">Microcode</a></li>
+<li class="lvl3"><a href="#embedded-loader-layout-te-offsets-inside-amdprocessorinitpeim">Embedded loader layout (TE offsets inside AmdProcessorInitPeim)</a></li>
 <li class="lvl2"><a href="#agesa-and-platform-identity">AGESA and platform identity</a></li>
 <li class="lvl3"><a href="#key-modules">Key modules</a></li>
 <li class="lvl2"><a href="#can-agesa-be-transplanted-into-8-mib">Can AGESA be transplanted into 8 MiB?</a></li>

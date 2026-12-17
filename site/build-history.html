@@ -476,6 +476,83 @@ and  DWORD PTR [rsi], 0xff3fffff   ; clears SpiAccessMacRomEn|SpiHostAccessRomEn
 <p>Extending <code>s2nobra-mem-nospi</code> with build-time default settings. The Gen 1 <code>Setup</code> IFR defines <strong>ICE Performance Modes</strong> as <code>ONE_OF</code> qid 336 in the <code>Setup</code> varstore (GUID <code>EC87D643-EBA4-4BB5-A1E5-3F3E36B20DA9</code>, size 423 / <code>0x1a7</code>), offset 44 (<code>0x2C</code>): 0 Better Acoustic, 1 Better Thermal, 2 Full Speed. <code>gen1-build.py</code> now applies this by default (<code>apply_default_settings</code>, opt-out <code>--no-defaults</code>): byte 44 → 2 in the live <code>Setup</code> variable and in the nested <code>StdDefaults/Setup</code> in both NVAR stores (4 bytes changed: <code>0x370e4</code>, <code>0x3ad9a</code>, <code>0x570e4</code>, <code>0x5a286</code>).</p>
 <p>The first build (direct byte patch only) worked functionally — fan ran full tilt and Setup byte 44 stayed 2 at runtime — but produced <strong>Error 162: Setup data integrity check failure</strong> on POST, resumable with F2. Disassembly of <code>ErrorMessage</code> (<code>5b48</code>) and <code>AMITSE</code> (<code>3888c</code>) identified the integrity fields: <code>LastCheckSum</code> is the 16-bit sum of the 423 Setup bytes (<code>0x126</code> in store #1, <code>0x128</code> in store #2), and <code>LastSetupdataSum</code> uses the same sum with bit 15 as an error flag; the BIOS writes <code>LastCheckSum</code> after a normal Setup change and clears <code>SetupDataChecksumError</code>. Patching Setup without updating <code>LastCheckSum</code> left a stale checksum. The builder now rewrites <code>LastCheckSum</code> in the same NVAR list whenever it patches Setup (store #1 <code>0x126 → 0x128</code>, store #2 <code>0x128 → 0x12a</code>; nested StdDefaults Setup has no sibling checksum entry). Final image <code>52d0491b0864c2176cadcdc520a419ade5ac2316ad8c1132068e445262e8656d</code> (diff vs <code>7679a958…</code> = those 4 ICE bytes + 4 LastCheckSum bytes), OS-flashed and verified, rebooted unattended: <strong>boots without Error 162</strong>, and at runtime store #1 shows <code>Setup[44] = 2</code>, <code>LastCheckSum = 0x0128</code>, <code>SetupDataChecksumError = 0</code>; fan runs full tilt.</p>
 <p><strong>cTDP 45 W default is not available in this Gen 1 8 MiB image.</strong> The Gen1 DXE payload contains no <code>CbsSetupDxe</code> and no <code>cTDP</code>/<code>PPT</code>/<code>TDC</code>/<code>EDC</code> strings; those controls exist only in the Gen 2 donor <code>CbsSetupDxeZP</code>. A 45 W default would require a V9 CBS DXE transplant or a verified SMU path, so it is deferred.</p>
+<h2 id="test-19--ryzen-5-3600-on-52d0491b-no-post-gen-1-image-lacks-matisse-microcode-and-matisse-capable-agesa-2026-12-17">Test 19 — Ryzen 5 3600 on <code>52d0491b…</code>: no POST; Gen 1 image lacks Matisse microcode and Matisse-capable AGESA (2026-12-17)</h2>
+<p>With the Ryzen 5 3600 installed, the chip holding test 18's image gave no display, no keyboard lights, fan not full tilt and no SSH/OS. The A6-8570E still boots the same image. Firmware analysis found two independent gaps:</p>
+<ol type="1">
+<li><strong>The stock Gen 1 <code>AmdProcessorInitPeim</code> carries only family 15h microcode</strong> (<code>0x00006600</code>/<code>0x00006601</code>). The real Matisse patch is in the ASRock AB350M-HDV 10.50 donor (<code>0x00870F10</code>, revision <code>0x08701035</code>, 3200 B, body sha256 <code>61636f8910e6ae3c2d240e8cae80f86ffe1d611dc48b6c857806c01f97586aa5</code>); Cezanne (<code>0x00A50F00</code>, <code>0x0A500014</code>, 5568 B) is also there but is not pursued until Matisse works.</li>
+<li><strong>The partial V9 set from the 2400GE donor cannot initialise Matisse.</strong> That donor only has RV/ZP-family V9 modules. AB350M 10.50 instead contains the full V9 PEI stack for Matisse (<code>AmdSocAm4MtsPei</code>, <code>AmdCcxZen3Pei</code>, <code>AmdFabricSspPei</code>, <code>AmdNbioBaseSspPei</code>, <code>AmdMemAm4SspPei</code>, <code>SmuV11Pei</code>, <code>CbsBasePeiSSP</code>, <code>SbSocMatissePei</code>, family SoC modules and the AGESA CPM/FCH wrappers); its nested 4 MiB PEI volume was extracted to <code>/tmp/opencode/ab350m_unc.bin.dump</code> for building.</li>
+</ol>
+<p>Gen 1 microcode-loader map (inside <code>AmdProcessorInitPeim</code> TE start):</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th style="text-align: right;">TE offset</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>stock pointer table</td>
+<td style="text-align: right;"><code>0x2a304</code></td>
+<td><code>[0xfff27cc4, 0xfff26f74, 0]</code></td>
+</tr>
+<tr>
+<td>count byte</td>
+<td style="text-align: right;"><code>0x2b314</code></td>
+<td><code>2</code>; passed to loader via callback</td>
+</tr>
+<tr>
+<td>table-address immediate</td>
+<td style="text-align: right;"><code>0x5111a</code></td>
+<td><code>c7 00 90 48 ef ff</code> (<code>movl $0xffef4890,(%eax)</code>)</td>
+</tr>
+<tr>
+<td>selector / writer</td>
+<td style="text-align: right;"><code>0x3b702</code> / <code>0x3b873</code></td>
+<td>matches <code>[patch+0x18]</code> signature and PatchID <code>[patch+4]</code>, writes MSR <code>0xc0010020</code></td>
+</tr>
+</tbody>
+</table>
+<p>New <code>tools/inject-microcode.py</code> stores a new table plus patch bodies in the PEI FV trailing pad as a freeform FFS file, reduces the pad, and changes only the count byte and table immediate in the TE image. Existing family 15h patches and modules stay unchanged.</p>
+<p>Candidates built (all 8 MiB, all include ICE Full Speed defaults with fixed <code>LastCheckSum</code>; none flashed yet):</p>
+<table>
+<thead>
+<tr>
+<th>Image</th>
+<th>What it changes</th>
+<th>sha256</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>m715q-8m-s2nobra-mem-ice-mts.rom</code></td>
+<td>test 18 base + Matisse microcode only (least invasive; A6 stack untouched)</td>
+<td><code>db61e735…</code></td>
+</tr>
+<tr>
+<td><code>m715q-8m-mts-v9-min.rom</code></td>
+<td>stock v0 skeleton + Matisse-focused AB350M V9 PEI closure (<code>manifests/ab350m-matisse-min.txt</code>; V1 AGESA removed; one depex alias for <code>798cf784</code>)</td>
+<td><code>ab90bd01…</code></td>
+</tr>
+<tr>
+<td><code>m715q-8m-mts-v9-nopsp.rom</code></td>
+<td>full Matisse manifest minus AB350M PSP PEIMs (<code>AmdPspPeiV2/Ssp/Ftpm</code>), aliasing <code>977f787b</code> to pass-1 PPI; keeps Gen 1 <code>iTpmPei</code>/PSP</td>
+<td><code>e184570f…</code></td>
+</tr>
+<tr>
+<td><code>m715q-8m-mts-v9.rom</code></td>
+<td>full Matisse manifest (<code>manifests/ab350m-matisse.txt</code>, 47 modules) incl. all five family SoC modules, AB350M PSP PEIMs, FCH wrappers and <code>MemDetect</code></td>
+<td><code>c71f67ff…</code></td>
+</tr>
+<tr>
+<td><code>m715q-8m-mts-v9-mcu.rom</code></td>
+<td><code>mts-v9</code> manifest + kept V1 <code>AmdProcessorInitPeim</code> reshaped with Matisse microcode table</td>
+<td><code>f5d78216…</code></td>
+</tr>
+</tbody>
+</table>
+<p>All five pass the builder's PEI structural walk, have 8 MiB size, 0xA2 header sums on every non-pad FFS file, <code>Setup[44]=2</code> in both NVAR stores, and updated <code>LastCheckSum</code> (<code>0x128</code>/<code>0x12a</code>). In <code>mts-v9</code>, the only remaining depex-blocked module is the pre-existing <code>FchMultiFchPei</code> (<code>c076ec1b</code>, also missing from AB350M PEI); <code>FchPei</code> and <code>AmdResetManager</code> (V1) become blocked because their V1 provider was removed, and recovery modules stay blocked as in stock AB350M. <code>MemDetect</code> was replaced with the AB350M V9 version so it dispatches with the V9 PPIs.</p>
 
 </article>
 <section class="related" aria-label="Related topics"><h2>Related topics</h2><div class="related-grid"><a class="related-card" href="modding-plan.html"><span class="related-title">Modding plan</span><span class="related-sum">What to excise and insert, module correspondence, and risks.</span></a>
@@ -519,6 +596,7 @@ and  DWORD PTR [rsi], 0xff3fffff   ; clears SpiAccessMacRomEn|SpiHostAccessRomEn
 <li class="lvl2"><a href="#test-16--8m-v1net-s2nobra-nospi-7a649ece-boots-to-os-unlocked-2026-12-17">Test 16 — 8m-v1net-s2nobra-nospi (7a649ece…): BOOTS TO OS, UNLOCKED (2026-12-17)</a></li>
 <li class="lvl2"><a href="#test-17--8m-v1net-s2nobra-mem-nospi-7679a958-v9-memory-init-made-dispatchable-boots-to-os-2026-12-17">Test 17 — 8m-v1net-s2nobra-mem-nospi (7679a958…): V9 memory-init made dispatchable, BOOTS TO OS (2026-12-17)</a></li>
 <li class="lvl2"><a href="#test-18--ice-default-8m-s2nobra-mem-ice-nospi-52d0491b-boots-clean-fan-full-speed-2026-12-17">Test 18 — ICE default (8m-s2nobra-mem-ice-nospi, 52d0491b…): boots clean, fan Full Speed (2026-12-17)</a></li>
+<li class="lvl2"><a href="#test-19--ryzen-5-3600-on-52d0491b-no-post-gen-1-image-lacks-matisse-microcode-and-matisse-capable-agesa-2026-12-17">Test 19 — Ryzen 5 3600 on 52d0491b…: no POST; Gen 1 image lacks Matisse microcode and Matisse-capable AGESA (2026-12-17)</a></li>
 </ul></nav>
 </div>
 <footer class="footer">

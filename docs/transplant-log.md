@@ -840,3 +840,57 @@ DXE payload contains no `CbsSetupDxe` and no `cTDP`/`PPT`/`TDC`/`EDC`
 strings; those controls exist only in the Gen 2 donor `CbsSetupDxeZP`. A 45 W
 default would require a V9 CBS DXE transplant or a verified SMU path, so it
 is deferred.
+
+## Test 19 — Ryzen 5 3600 on `52d0491b…`: no POST; Gen 1 image lacks Matisse microcode and Matisse-capable AGESA (2026-12-17)
+
+With the Ryzen 5 3600 installed, the chip holding test 18's image gave no
+display, no keyboard lights, fan not full tilt and no SSH/OS. The A6-8570E
+still boots the same image. Firmware analysis found two independent gaps:
+
+1. **The stock Gen 1 `AmdProcessorInitPeim` carries only family 15h
+   microcode** (`0x00006600`/`0x00006601`). The real Matisse patch is in the
+   ASRock AB350M-HDV 10.50 donor (`0x00870F10`, revision `0x08701035`, 3200 B,
+   body sha256 `61636f8910e6ae3c2d240e8cae80f86ffe1d611dc48b6c857806c01f97586aa5`);
+   Cezanne (`0x00A50F00`, `0x0A500014`, 5568 B) is also there but is not
+   pursued until Matisse works.
+2. **The partial V9 set from the 2400GE donor cannot initialise Matisse.**
+   That donor only has RV/ZP-family V9 modules. AB350M 10.50 instead contains
+   the full V9 PEI stack for Matisse (`AmdSocAm4MtsPei`, `AmdCcxZen3Pei`,
+   `AmdFabricSspPei`, `AmdNbioBaseSspPei`, `AmdMemAm4SspPei`,
+   `SmuV11Pei`, `CbsBasePeiSSP`, `SbSocMatissePei`, family SoC modules and
+   the AGESA CPM/FCH wrappers); its nested 4 MiB PEI volume was extracted to
+   `/tmp/opencode/ab350m_unc.bin.dump` for building.
+
+Gen 1 microcode-loader map (inside `AmdProcessorInitPeim` TE start):
+
+| What | TE offset | Notes |
+| --- | ---: | --- |
+| stock pointer table | `0x2a304` | `[0xfff27cc4, 0xfff26f74, 0]` |
+| count byte | `0x2b314` | `2`; passed to loader via callback |
+| table-address immediate | `0x5111a` | `c7 00 90 48 ef ff` (`movl $0xffef4890,(%eax)`) |
+| selector / writer | `0x3b702` / `0x3b873` | matches `[patch+0x18]` signature and PatchID `[patch+4]`, writes MSR `0xc0010020` |
+
+New `tools/inject-microcode.py` stores a new table plus patch bodies in the
+PEI FV trailing pad as a freeform FFS file, reduces the pad, and changes
+only the count byte and table immediate in the TE image. Existing family 15h
+patches and modules stay unchanged.
+
+Candidates built (all 8 MiB, all include ICE Full Speed defaults with fixed
+`LastCheckSum`; none flashed yet):
+
+| Image | What it changes | sha256 |
+| --- | --- | --- |
+| `m715q-8m-s2nobra-mem-ice-mts.rom` | test 18 base + Matisse microcode only (least invasive; A6 stack untouched) | `db61e735…` |
+| `m715q-8m-mts-v9-min.rom` | stock v0 skeleton + Matisse-focused AB350M V9 PEI closure (`manifests/ab350m-matisse-min.txt`; V1 AGESA removed; one depex alias for `798cf784`) | `ab90bd01…` |
+| `m715q-8m-mts-v9-nopsp.rom` | full Matisse manifest minus AB350M PSP PEIMs (`AmdPspPeiV2/Ssp/Ftpm`), aliasing `977f787b` to pass-1 PPI; keeps Gen 1 `iTpmPei`/PSP | `e184570f…` |
+| `m715q-8m-mts-v9.rom` | full Matisse manifest (`manifests/ab350m-matisse.txt`, 47 modules) incl. all five family SoC modules, AB350M PSP PEIMs, FCH wrappers and `MemDetect` | `c71f67ff…` |
+| `m715q-8m-mts-v9-mcu.rom` | `mts-v9` manifest + kept V1 `AmdProcessorInitPeim` reshaped with Matisse microcode table | `f5d78216…` |
+
+All five pass the builder's PEI structural walk, have 8 MiB size, 0xA2
+header sums on every non-pad FFS file, `Setup[44]=2` in both NVAR stores,
+and updated `LastCheckSum` (`0x128`/`0x12a`). In `mts-v9`, the only
+remaining depex-blocked module is the pre-existing `FchMultiFchPei`
+(`c076ec1b`, also missing from AB350M PEI); `FchPei` and `AmdResetManager`
+(V1) become blocked because their V1 provider was removed, and recovery
+modules stay blocked as in stock AB350M. `MemDetect` was replaced with the
+AB350M V9 version so it dispatches with the V9 PPIs.
