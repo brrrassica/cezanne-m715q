@@ -876,7 +876,7 @@ only the count byte and table immediate in the TE image. Existing family 15h
 patches and modules stay unchanged.
 
 Candidates built (all 8 MiB, all include ICE Full Speed defaults with fixed
-`LastCheckSum`; hardware results for the first four are in tests 20–23
+`LastCheckSum`; hardware results for all five are in tests 20–24
 below):
 
 | Image | What it changes | sha256 |
@@ -942,3 +942,18 @@ does not POST the 3600 either. The only remaining unflashed lower-risk
 PEI-only candidate is `8m-mts-v9-min` (`ab90bd01…`); static analysis
 still points to the missing family-17h PSP/ABL boot stack as the
 fundamental blocker.
+
+## Test 24 — Ryzen 5 3600 on `8m-mts-v9-min` (`ab90bd01…`): still no POST (2026-12-17)
+
+Clip-flashed with erase, program and two independent read-backs
+(`flashrom -p ch341a_spi -E`, then `-n -w`, then two `-r`; both
+read-backs were byte-identical to the source,
+`ab90bd01efd59de28ef83ddb40e31eae06e8215da7767995d63e12306415e47f`) and
+powered the mule with the Ryzen 5 3600 still installed. No boot:
+NumLock/keyboard unresponsive, fan at nominal speed (not full blast), no
+video/OS reported; the system also powered on by itself. The reduced
+Matisse-focused AB350M V9 closure therefore does not POST the 3600 either.
+All lower-risk PEI-only candidates are now exhausted. Static analysis
+points to the missing family-17h PSP/ABL boot stack (ABL/APCB/BHD etc.)
+as the fundamental blocker; the remaining path is the complex,
+higher-risk PSP/ABL transplant, not yet built.
