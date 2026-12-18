@@ -214,15 +214,22 @@ In order:
    both dead. The failure locus is board/image-side: the same chip and
    the same PSP content work on the donor and never pass the PSP boot
    ROM on the mule, and the die never got warm in any 3600 session (no
-   SMU FW, no training, ever). Leading explanation now: 8 MiB
-   address-mode resolution (see `power-delivery.md` matrix — the
-   second-gen+physical quadrant was never tested; REL-BIOS offsets may
-   assume a fixed `0xff000000` base that an 8 MiB part cannot satisfy).
-   Item 7 (16 MiB SPI swap) is upgraded from background plan to the
-   decisive experiment.
+   SMU FW, no training, ever). Post-test-27 byte audit
+   (`power-delivery.md`): the transplants reproduce the donor's
+   per-level address conventions faithfully (PSP-side physical, BHD
+   side plain — the donor itself mixes); the earlier "inconsistent
+   chain" reading is retracted. Every plain offset resolves below the
+   8 MiB decode window under both base models, which explains both
+   failures (test 27: first EFS pointer; test 26: BHD payload fetches,
+   incl. PMU firmware → uninitialized PMC → self-power). Next:
+   `8m-mts-v9-psp3` (`3640e8f3…`, all-physical, queued test 29) and
+   `8m-mts-v9-psp3plain` (`22e1c9fe…`, all-plain control, test 30) —
+   both staged and committed before any power-on.
 7. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
-   (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash) — now the
-   **decisive experiment**: a 16 MiB part mapped at `0xff000000` makes
+   (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash) — the
+   **base-model control**, run only if both staged 8 MiB candidates
+   (`psp3`, `psp3plain`) fail (see `power-delivery.md`): a 16 MiB part
+   mapped at `0xff000000` makes
    every donor address valid as-is, removing all relocation/EFS
    variables in one step. Order of tests: (i) donor image **verbatim**
    — a warm/initialising die (PMC init, changed power behaviour, even

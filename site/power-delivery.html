@@ -365,40 +365,94 @@
 <p>Self-power with the 3600 ≈ "no PMC firmware ran this session" is a useful indicator for stock-content images, but confounded for donor-content images: donor SMU firmware configured for the AB350M (whose default AC-restore policy may be power-on) could initialise the PMC and still self-power. Record the behaviour for every session, but treat it as diagnostic mainly in combination with other evidence.</p>
 <h3 id="pivotal-next-test-the-3600-in-the-donor-board">Pivotal next test: the 3600 in the donor board</h3>
 <p>Superseded (2026-12-18, operator): the Ryzen 5 3600 is a known-good retail chip that was pulled from the AB350M-HDV donor board, where it booted Matisse content on its stock 10.50 BIOS. The PSB-fused-chip theory is therefore dead (retail chips ship unfused, and this chip proven runs ASRock-signed PSP content), and a donor-board chip test is moot. The failure locus is confirmed to be board/image-side: the same chip + the same PSP content work on the donor board, and never get past the PSP boot ROM on the mule, in any EFS layout so far.</p>
-<h3 id="the-8-mib-address-mode-matrix-what-each-test-actually-exercised">The 8 MiB address-mode matrix (what each test actually exercised)</h3>
-<p>With the chip exonerated, the surviving explanation is how the Matisse PSP boot ROM resolves directory addresses on an 8 MiB part:</p>
+<h3 id="post-time-address-audit-2026-12-18-which-fetches-leave-the-8-mib-window">POST-time address audit (2026-12-18): which fetches leave the 8 MiB window</h3>
+<p>Full byte audit of the donor and both transplants, with the coreboot EFS field map (<code>0x10</code> legacy <code>psp_directory</code>, <code>0x14</code> <code>new_psp_directory</code>, <code>0x18/0x1c</code> bios0/bios1, <code>0x20</code> bios2, <code>0x24</code> mode word, <code>0x28</code> bios3).</p>
+<p>Donor convention map (AB350M 10.50 — boots Matisse, mode word <code>0x24=0xfffffffe</code>): the working image mixes styles per level:</p>
 <table>
 <thead>
 <tr>
-<th>EFS mode</th>
-<th>Pointer style</th>
-<th>Resolves on 8 MiB?</th>
-<th>Test</th>
+<th>Level</th>
+<th>Style in the donor</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>first-gen/physical (<code>0x24=0xffffffff</code>, stock Gen1 gen word)</td>
-<td>physical <code>0xff8a1400</code> in <code>0x14</code></td>
-<td>only if the ROM reads <code>0x14</code> in this mode AND treats it physical</td>
-<td>25, 26</td>
+<td>EFS <code>0x14</code> (new_psp), <code>0x20</code> (bios2), <code>0x28</code> (bios3 → 2BHD)</td>
+<td>plain offsets</td>
 </tr>
 <tr>
-<td>REL-BIOS (<code>0x24=0xfffffffe</code>)</td>
-<td>plain <code>0xa1400</code></td>
-<td>only if the REL-BIOS base is window-relative (<code>0xff800000</code>); if it is fixed <code>0xff000000</code>, plain offsets land below an 8 MiB part's window</td>
-<td>27</td>
+<td>EFS <code>0x18/0x1c</code> (bios0/1 → other-gen BHDs), promontory</td>
+<td>physical <code>0xff…</code></td>
+</tr>
+<tr>
+<td>2PSP combo entries</td>
+<td>mixed: Matisse <code>0xbc0a0100</code> → <code>0xff260000</code> physical; Raven <code>0xbc0c…</code> → plain</td>
+</tr>
+<tr>
+<td>dir4 <code>$PSP</code> — all 31 locations</td>
+<td>physical <code>0xff26xxxx</code></td>
+</tr>
+<tr>
+<td>main BHD — all 24 locations</td>
+<td>plain <code>0x5exxxx</code></td>
+</tr>
+<tr>
+<td>bios0/bios1-target BHDs (<code>0x240000</code> addl <code>0x420</code>, <code>0x3af000</code> addl <code>0x430</code>)</td>
+<td>all locations physical</td>
 </tr>
 </tbody>
 </table>
-<p>Both observed failures are consistent with the ROM always running in REL-BIOS mode (the stock Gen1 EFS generation word may already imply it), so the physical pointers of tests 25/26 were read as offsets (garbage), and test 27's plain offsets only work if the base is window-relative — which the unchanged cold-die result argues against. The quadrant "second-gen mode + physical pointers" has never been tested, and may not even be encodable per the coreboot mode rule.</p>
-<h3 id="decisive-experiment-16-mib-spi-chip--verbatim-donor-image">Decisive experiment: 16 MiB SPI chip + verbatim donor image</h3>
-<p>A 16 MiB part (e.g. W25Q128) mapped at <code>0xff000000</code> makes every donor address valid as-is: REL-BIOS base, all plain offsets, EFS verbatim. Flashing the donor image verbatim (first test), then with only the BHD payload swapped for our PEI closure (second test), separates:</p>
+<p>The transplants reproduced these per-level conventions faithfully (dir4 physical, BHD plain, combo entry physical like the donor's Matisse entry) — the interim "internally inconsistent chain / build bug" reading is retracted; it came from a mis-offset donor EFS dump.</p>
+<p>The donor proves the ROM consumes values per entry: physical-looking values are used literally, plain values get a base added. The base is the size-sensitive part. An 8 MiB part decodes only <code>0xff800000</code>–<code>0xffffffff</code>; a plain value V resolves in-window only under a window-relative base (<code>0xff800000 + V</code>) — under the donor's fixed <code>0xff000000</code> base, or read literally, it lands out of window.</p>
+<p>Required Matisse POST fetches vs the 8 MiB window:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>test 26 (<code>8m-mts-v9-psp</code>)</th>
+<th>test 27 (<code>8m-mts-v9-psp2</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EFS at <code>0xff820000</code></td>
+<td>in</td>
+<td>in</td>
+</tr>
+<tr>
+<td><code>new_psp_directory</code></td>
+<td><code>0xff8a1400</code> physical — in</td>
+<td><code>0xa1400</code> plain → <code>0xff0a1400</code> — <strong>out</strong></td>
+</tr>
+<tr>
+<td>2PSP Matisse entry</td>
+<td><code>0xffca6000</code> — in</td>
+<td>in</td>
+</tr>
+<tr>
+<td>dir4 payload fetches (bootloader, SMU FW, ABL0-7, PSP_NV)</td>
+<td><code>0xffca6400</code>–<code>0xffdd8f70</code> — in</td>
+<td>in</td>
+</tr>
+<tr>
+<td><code>bios2</code></td>
+<td><code>0xff8a1500</code> — in</td>
+<td><code>0xa1500</code> plain — <strong>out</strong></td>
+</tr>
+<tr>
+<td>BHD payload fetches (APCB, PMU firmware 0x64/0x65/0x66, microcode, BIOS reset image, ROM_ARMOR)</td>
+<td>plain <code>0xa1800</code>–<code>0x5f9000</code> — <strong>out</strong></td>
+<td><strong>out</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Both failures are consistent with one mechanism: every plain offset resolves below the 8 MiB decode window. Test 27 dies at the first EFS pointer; test 26 walks EFS → 2PSP → dir4 fine and dies at the first BHD payload fetch — and the PMU firmware (types 0x64/0x65/0x66) lives in the BHD, so the power-management micro never gets firmware. That is exactly the observed self-power-at-AC-apply + cold-die signature: the power symptoms and the no-POST have a single cause. The stock M715q image contains no <code>$BHD</code> at all (Bristol does not use the EFS BIOS path), so no stock precedent is lost by reshaping the BHD.</p>
+<h3 id="the-8-mib-fix-and-the-base-model-control-staged-2026-12-18-pre-session">The 8 MiB fix and the base-model control (staged 2026-12-18, pre-session)</h3>
 <ul>
-<li><strong>PSP stage runs on the mule</strong> (die warms up, PMC initialises, power behaviour changes, even if donor-APCB training then fails on the SODIMM topology) → the whole problem reduces to BHD/APCB/PEI board adaptation, which the test 15–18 pipeline already handles.</li>
-<li><strong>Still cold</strong> → the blocker is board-level hardware (SPI controller/strapping/EC differences vs the ASRock), not address arithmetic — and we will know it precisely.</li>
+<li><code>8m-mts-v9-psp3</code> (<code>3640e8f3…</code>, <code>--all-physical</code>, <strong>queued test 29</strong>): donor mode word <code>0xfffffffe</code>, but every pointer in the Matisse chain is a literal MMIO address (EFS <code>0x14</code>/<code>0x20</code>, 2PSP entry, all dir4 locations, all BHD locations); bios3/2BHD erased (the donor proves Matisse boots via bios2 directly). Zero plain offsets remain, so every required POST fetch lands inside the 8 MiB window under every base model. Physical BHD precedent: the donor's bios1-target BHD (<code>0x430</code> additional_info, physical locations).</li>
+<li><code>8m-mts-v9-psp3plain</code> (<code>22e1c9fe…</code>, <code>--all-plain</code>, queued test 30): everything plain. Boots only if the ROM's REL-BIOS base is window-relative — the base-model control; failing alongside psp3 would pin the base as fixed.</li>
+<li>16 MiB SPI chip swap: demoted from "decisive experiment" to control (donor image verbatim, then BHD-payload-swapped); pursue in parallel, decisive only if both 8 MiB candidates fail.</li>
 </ul>
-<p>Requires sourcing a 16 MiB SPI chip for the mule; the stock 8 MiB W25Q64 stays the fallback/reference.</p>
 <h3 id="safety-for-flash-sessions">Safety for flash sessions</h3>
 <p>The board now powers itself on at AC apply. Never attach the CH341A clip with AC connected, and drain before every flash so the board cannot self-power with the programmer attached.</p>
 <h3 id="what-to-record-for-test-27">What to record for test 27</h3>
@@ -435,8 +489,8 @@
 <li class="lvl3"><a href="#a-b-cpu-result-2026-12-18-behaviour-follows-the-socket-content-in-real-time">A-B CPU result (2026-12-18): behaviour follows the socket content in real time</a></li>
 <li class="lvl3"><a href="#canary-with-a-caveat">Canary (with a caveat)</a></li>
 <li class="lvl3"><a href="#pivotal-next-test-the-3600-in-the-donor-board">Pivotal next test: the 3600 in the donor board</a></li>
-<li class="lvl3"><a href="#the-8-mib-address-mode-matrix-what-each-test-actually-exercised">The 8 MiB address-mode matrix (what each test actually exercised)</a></li>
-<li class="lvl3"><a href="#decisive-experiment-16-mib-spi-chip--verbatim-donor-image">Decisive experiment: 16 MiB SPI chip + verbatim donor image</a></li>
+<li class="lvl3"><a href="#post-time-address-audit-2026-12-18-which-fetches-leave-the-8-mib-window">POST-time address audit (2026-12-18): which fetches leave the 8 MiB window</a></li>
+<li class="lvl3"><a href="#the-8-mib-fix-and-the-base-model-control-staged-2026-12-18-pre-session">The 8 MiB fix and the base-model control (staged 2026-12-18, pre-session)</a></li>
 <li class="lvl3"><a href="#safety-for-flash-sessions">Safety for flash sessions</a></li>
 <li class="lvl3"><a href="#what-to-record-for-test-27">What to record for test 27</a></li>
 <li class="lvl2"><a href="#related">Related</a></li>

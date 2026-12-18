@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Add the AB350M family-17h PSP/ABL/BHD boot stack to an 8 MiB M715q image.
 
-Usage: psp-transplant.py <base-8m-rom> <donor-ab350m-rom> <out-rom> [--efs-rel-bios]
+Usage: psp-transplant.py <base-8m-rom> <donor-ab350m-rom> <out-rom>
+       [--efs-rel-bios | --all-plain | --all-physical]
 
 The Gen 1 M715q EFS only fills the legacy `psp_directory` field (0x10),
 which family 15h (A6-8570E) uses.  Family 17h looks at
@@ -30,6 +31,30 @@ family-17h path for Matisse (PSP ID 0xbc0a0100):
     are written as plain flash offsets, and the donor's combo
     `additional_info` is used, leaving only the legacy A6 `$PSP` path
     (0x10, physical) untouched.
+
+  Donor convention map (AB350M 10.50, boots Matisse): the working image
+  mixes address styles per level -- 2PSP combo entries and all `$PSP`
+  (dir4) locations are MMIO physical, `$BHD` locations are plain
+  offsets, and EFS new_psp/bios2/bios3 are plain while
+  bios0/bios1/promontory are physical.  This tool reproduces those
+  conventions per level.  On the 8 MiB part, plain offsets are the only
+  size-sensitive style: they resolve only if the ROM's REL-BIOS base
+  matches the 8 MiB window (0xff800000); physical-style values are
+  consumed literally (donor-proven, and adding the donor's 0xff000000
+  base mod 2^32 is a no-op on them).  Two additional modes:
+
+  * `--all-physical`: donor mode word 0xfffffffe, but every pointer in
+    the Matisse chain (EFS 0x14/0x20, 2PSP entry, dir4 locations, BHD
+    locations) is a literal MMIO address, and bios3/2BHD are erased
+    (the donor proves Matisse uses bios2 directly; its 2BHD has no
+    Matisse entry).  No plain offset remains, so every POST-time fetch
+    lands inside the 8 MiB window regardless of the ROM's base
+    assumption.  Donor precedent for a physical-style BHD: its
+    bios1-target BHD (0x3af000, additional_info 0x430) uses physical
+    locations.
+  * `--all-plain`: everything plain (EFS, 2PSP entry, dir4, BHD, 2BHD).
+    Boots only if the ROM's REL-BIOS base is window-relative; serves as
+    the base-model control against `--all-physical`.
 
 Only a few contiguous regions are touched: the main FV free space (as one
 valid FFS pad file), one untouched gap inside the legacy PSP payload area,
@@ -167,8 +192,14 @@ def parse_psp_dir(buf, off):
 
 def main():
     args = sys.argv[1:]
-    efs_rel_bios = '--efs-rel-bios' in args
-    if efs_rel_bios:
+    all_physical = '--all-physical' in args
+    if all_physical:
+        args.remove('--all-physical')
+    all_plain = '--all-plain' in args
+    if all_plain:
+        args.remove('--all-plain')
+    efs_rel_bios = ('--efs-rel-bios' in args) or all_physical or all_plain
+    if '--efs-rel-bios' in args:
         args.remove('--efs-rel-bios')
     if len(args) != 3:
         print(__doc__)
@@ -226,7 +257,8 @@ def main():
             cursor = align(cursor, 0x100)
             assert cursor + size <= gap_end, \
                 f'gap overflow: {cursor + size:#x} > {gap_end:#x}'
-            raw[8:16] = cursor.to_bytes(8, 'little')
+            loc = MMIO_BASE + cursor if all_physical else cursor
+            raw[8:16] = loc.to_bytes(8, 'little')
             overlay[cursor] = bytes(data)
             payload_srcs[src] = cursor
             cursor += size
@@ -235,7 +267,7 @@ def main():
     # payloads, mimicking the donor's EFS structure (bios3_entry); after
     # the payloads so nothing else in the gap moves.
     combo2bhd_off = None
-    if efs_rel_bios:
+    if efs_rel_bios and not all_physical:
         cursor = align(cursor, 0x100)
         combo2bhd_off = cursor
         cursor += 0x30
@@ -287,7 +319,8 @@ def main():
             assert DONOR_PSP4_OFF <= old_off < DONOR_PSP4_END, \
                 f'entry {i} type {typ:#x} outside donor cluster: {old_off:#x}'
             new_off = dir4_off + (old_off - DONOR_PSP4_OFF)
-        cluster[e + 8:e + 16] = (MMIO_BASE + new_off).to_bytes(8, 'little')
+        loc = MMIO_BASE + new_off if not all_plain else new_off
+        cluster[e + 8:e + 16] = loc.to_bytes(8, 'little')
     set_dir_checksum(cluster, 0, 16 + d_count * 16)
     overlay[dir4_off] = bytes(cluster)
 
@@ -305,6 +338,16 @@ def main():
         # APOB (0x61) has no source; ROM_ARMOR (0x6d) points at NVAR
         # stores already at the same flash offsets in this image.
 
+    # --all-physical: every BHD location must be a literal MMIO address;
+    # plain offsets do not resolve on the 8 MiB part.  Donor precedent:
+    # its bios0/bios1-target BHDs (0x240000/0x3af000) use physical
+    # locations.
+    if all_physical:
+        for raw in bhd_entries:
+            loc = int.from_bytes(raw[8:16], 'little')
+            if loc != 0 and loc < MMIO_BASE:
+                raw[8:16] = (MMIO_BASE + loc).to_bytes(8, 'little')
+
     bhd = bytearray(0x10 + 24 * len(bhd_entries))
     bhd[0:4] = b'$BHD'
     put_u32(bhd, 8, len(bhd_entries))
@@ -316,7 +359,7 @@ def main():
 
     # One-entry 2BHD combo (bios3_entry), donor-shaped: plain REL-BIOS
     # pointer to the BHD, additional_info copied verbatim from the donor.
-    if efs_rel_bios:
+    if efs_rel_bios and not all_physical:
         combo2bhd = bytearray(0x30)
         combo2bhd[0:4] = b'2BHD'
         put_u32(combo2bhd, 8, 1)
@@ -327,9 +370,10 @@ def main():
         set_dir_checksum(combo2bhd, 0, 0x30)
         overlay[combo2bhd_off] = bytes(combo2bhd)
 
-    # Fill the combo pointer now that dir4_off is known (physical 8 MiB).
+    # Fill the combo pointer now that dir4_off is known.  Physical by
+    # default and for --all-physical; plain only for --all-plain.
     c = bytearray(overlay[combo_off])
-    put_u32(c, 0x28, MMIO_BASE + dir4_off)
+    put_u32(c, 0x28, dir4_off if all_plain else MMIO_BASE + dir4_off)
     set_dir_checksum(c, 0, len(c))
     overlay[combo_off] = bytes(c)
 
@@ -359,7 +403,21 @@ def main():
 
     # ---- EFS: new family-17h pointers ----------------------------------
     # Legacy psp_directory at 0x10 stays stock (A6 path, physical) either way.
-    if efs_rel_bios:
+    if all_physical:
+        # Donor mode word, but every family-17h pointer a literal MMIO
+        # address: no plain offset remains anywhere in the Matisse
+        # chain, so every POST-time fetch lands inside the 8 MiB window
+        # no matter what base the ROM assumes for plain offsets.
+        put_u32(base, EFS_OFF + 0x14, MMIO_BASE + combo_off)
+        put_u32(base, EFS_OFF + 0x18, 0xffffffff)
+        put_u32(base, EFS_OFF + 0x1c, 0xffffffff)
+        put_u32(base, EFS_OFF + 0x20, MMIO_BASE + bhd_off)
+        put_u32(base, EFS_OFF + 0x24, 0xfffffffe)
+        put_u32(base, EFS_OFF + 0x28, 0xffffffff)
+        print(f'  EFS: all-physical (mode word 0xfffffffe), new_psp='
+              f'{MMIO_BASE + combo_off:#x}, bios2={MMIO_BASE + bhd_off:#x},'
+              f' bios3 erased; all dir4/BHD locations physical')
+    elif efs_rel_bios:
         # Donor-shaped second-gen EFS: multi-gen word marks REL-BIOS mode
         # and all family-17h pointers are plain flash offsets, exactly as
         # the AB350M image uses them.  Donor bios0/bios1 (0x18/0x1c) hold
@@ -396,7 +454,8 @@ def main():
     print(f'  legacy gap: combo @ {combo_off:#x}, BHD @ {bhd_off:#x}, '
           f'payloads end {cursor:#x}, gap end {gap_end:#x}')
     print(f'  BHD entries: {len(bhd_entries)} (dropped APOB_NV_COPY)'
-          + (f', 2BHD combo @ {combo2bhd_off:#x}' if efs_rel_bios else ''))
+          + (f', 2BHD combo @ {combo2bhd_off:#x}'
+             if combo2bhd_off is not None else ''))
     return 0
 
 

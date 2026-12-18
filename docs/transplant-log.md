@@ -1050,3 +1050,33 @@ explanation is dead; the auto-power/dead-button state is latched mule
 state (EC/PMC side), independent of the flashed image. Full drain +
 CMOS coin-cell pull in progress as the next rung; analysis in
 `power-delivery.md`.
+
+## Post-test-28 address audit and staged candidates (2026-12-18, no hardware session)
+
+Byte-level audit of the donor and tests 26/27 (`docs/power-delivery.md`):
+the transplants reproduce the donor's per-level address conventions
+faithfully — PSP-side physical, BHD-side plain, and the donor itself
+mixes styles within one directory — so the interim "inconsistent chain"
+reading is retracted. The audit shows every plain offset resolves below
+the 8 MiB decode window under both candidate base models (fixed
+`0xff000000`, the donor's base; or literal), explaining both failures at
+the fetch level: test 27 at the first plain EFS pointer, test 26 at the
+BHD payload fetches — which include the PMU firmware (types
+0x64/0x65/0x66), so the power-management micro never got firmware
+(self-power + cold die).
+
+Two candidates built and committed BEFORE any power-on (no hardware
+session yet):
+
+- `m715q-8m-mts-v9-psp3.rom`
+  (`3640e8f3a3b74579baa4ceb0ff676c0df74951d6617d83f5734e10032549d099`),
+  all-physical: donor mode word `0x24=0xfffffffe`, EFS `0x14`/`0x20`
+  physical, 2PSP entry physical, all dir4 and BHD locations physical,
+  bios3/2BHD erased. Queued as test 29.
+- `m715q-8m-mts-v9-psp3plain.rom`
+  (`22e1c9fe645749a607be795170a482a98f79861301ed156bcfc017cf7f379923`),
+  all-plain: EFS/2PSP/dir4/BHD/2BHD all plain. Window-relative-base
+  control; queued as test 30 if needed.
+
+If both fail with the unchanged cold-die signature, the 16 MiB SPI chip
+swap (donor image verbatim) becomes the decisive control.

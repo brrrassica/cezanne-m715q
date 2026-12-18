@@ -274,41 +274,74 @@ moot. The failure locus is confirmed to be board/image-side: the same
 chip + the same PSP content work on the donor board, and never get past
 the PSP boot ROM on the mule, in any EFS layout so far.
 
-### The 8 MiB address-mode matrix (what each test actually exercised)
+### POST-time address audit (2026-12-18): which fetches leave the 8 MiB window
 
-With the chip exonerated, the surviving explanation is how the Matisse
-PSP boot ROM resolves directory addresses on an 8 MiB part:
+Full byte audit of the donor and both transplants, with the coreboot EFS
+field map (`0x10` legacy `psp_directory`, `0x14` `new_psp_directory`,
+`0x18/0x1c` bios0/bios1, `0x20` bios2, `0x24` mode word, `0x28` bios3).
 
-| EFS mode | Pointer style | Resolves on 8 MiB? | Test |
-| --- | --- | --- | --- |
-| first-gen/physical (`0x24=0xffffffff`, stock Gen1 gen word) | physical `0xff8a1400` in `0x14` | only if the ROM reads `0x14` in this mode AND treats it physical | 25, 26 |
-| REL-BIOS (`0x24=0xfffffffe`) | plain `0xa1400` | only if the REL-BIOS base is window-relative (`0xff800000`); if it is fixed `0xff000000`, plain offsets land below an 8 MiB part's window | 27 |
+Donor convention map (AB350M 10.50 — boots Matisse, mode word
+`0x24=0xfffffffe`): the working image mixes styles per level:
 
-Both observed failures are consistent with the ROM always running in
-REL-BIOS mode (the stock Gen1 EFS generation word may already imply
-it), so the physical pointers of tests 25/26 were read as offsets
-(garbage), and test 27's plain offsets only work if the base is
-window-relative — which the unchanged cold-die result argues against.
-The quadrant "second-gen mode + physical pointers" has never been
-tested, and may not even be encodable per the coreboot mode rule.
+| Level | Style in the donor |
+| --- | --- |
+| EFS `0x14` (new_psp), `0x20` (bios2), `0x28` (bios3 → 2BHD) | plain offsets |
+| EFS `0x18/0x1c` (bios0/1 → other-gen BHDs), promontory | physical `0xff…` |
+| 2PSP combo entries | mixed: Matisse `0xbc0a0100` → `0xff260000` physical; Raven `0xbc0c…` → plain |
+| dir4 `$PSP` — all 31 locations | physical `0xff26xxxx` |
+| main BHD — all 24 locations | plain `0x5exxxx` |
+| bios0/bios1-target BHDs (`0x240000` addl `0x420`, `0x3af000` addl `0x430`) | all locations physical |
 
-### Decisive experiment: 16 MiB SPI chip + verbatim donor image
+The transplants reproduced these per-level conventions faithfully
+(dir4 physical, BHD plain, combo entry physical like the donor's
+Matisse entry) — the interim "internally inconsistent chain / build
+bug" reading is retracted; it came from a mis-offset donor EFS dump.
 
-A 16 MiB part (e.g. W25Q128) mapped at `0xff000000` makes every donor
-address valid as-is: REL-BIOS base, all plain offsets, EFS verbatim.
-Flashing the donor image verbatim (first test), then with only the BHD
-payload swapped for our PEI closure (second test), separates:
+The donor proves the ROM consumes values per entry: physical-looking
+values are used literally, plain values get a base added. The base is
+the size-sensitive part. An 8 MiB part decodes only
+`0xff800000`–`0xffffffff`; a plain value V resolves in-window only
+under a window-relative base (`0xff800000 + V`) — under the donor's
+fixed `0xff000000` base, or read literally, it lands out of window.
 
-- **PSP stage runs on the mule** (die warms up, PMC initialises, power
-  behaviour changes, even if donor-APCB training then fails on the
-  SODIMM topology) → the whole problem reduces to BHD/APCB/PEI board
-  adaptation, which the test 15–18 pipeline already handles.
-- **Still cold** → the blocker is board-level hardware (SPI
-  controller/strapping/EC differences vs the ASRock), not address
-  arithmetic — and we will know it precisely.
+Required Matisse POST fetches vs the 8 MiB window:
 
-Requires sourcing a 16 MiB SPI chip for the mule; the stock 8 MiB
-W25Q64 stays the fallback/reference.
+| Step | test 26 (`8m-mts-v9-psp`) | test 27 (`8m-mts-v9-psp2`) |
+| --- | --- | --- |
+| EFS at `0xff820000` | in | in |
+| `new_psp_directory` | `0xff8a1400` physical — in | `0xa1400` plain → `0xff0a1400` — **out** |
+| 2PSP Matisse entry | `0xffca6000` — in | in |
+| dir4 payload fetches (bootloader, SMU FW, ABL0-7, PSP_NV) | `0xffca6400`–`0xffdd8f70` — in | in |
+| `bios2` | `0xff8a1500` — in | `0xa1500` plain — **out** |
+| BHD payload fetches (APCB, PMU firmware 0x64/0x65/0x66, microcode, BIOS reset image, ROM_ARMOR) | plain `0xa1800`–`0x5f9000` — **out** | **out** |
+
+Both failures are consistent with one mechanism: every plain offset
+resolves below the 8 MiB decode window. Test 27 dies at the first EFS
+pointer; test 26 walks EFS → 2PSP → dir4 fine and dies at the first BHD
+payload fetch — and the PMU firmware (types 0x64/0x65/0x66) lives in
+the BHD, so the power-management micro never gets firmware. That is
+exactly the observed self-power-at-AC-apply + cold-die signature: the
+power symptoms and the no-POST have a single cause. The stock M715q
+image contains no `$BHD` at all (Bristol does not use the EFS BIOS
+path), so no stock precedent is lost by reshaping the BHD.
+
+### The 8 MiB fix and the base-model control (staged 2026-12-18, pre-session)
+
+- `8m-mts-v9-psp3` (`3640e8f3…`, `--all-physical`, **queued test 29**):
+  donor mode word `0xfffffffe`, but every pointer in the Matisse chain
+  is a literal MMIO address (EFS `0x14`/`0x20`, 2PSP entry, all dir4
+  locations, all BHD locations); bios3/2BHD erased (the donor proves
+  Matisse boots via bios2 directly). Zero plain offsets remain, so
+  every required POST fetch lands inside the 8 MiB window under every
+  base model. Physical BHD precedent: the donor's bios1-target BHD
+  (`0x430` additional_info, physical locations).
+- `8m-mts-v9-psp3plain` (`22e1c9fe…`, `--all-plain`, queued test 30):
+  everything plain. Boots only if the ROM's REL-BIOS base is
+  window-relative — the base-model control; failing alongside psp3
+  would pin the base as fixed.
+- 16 MiB SPI chip swap: demoted from "decisive experiment" to control
+  (donor image verbatim, then BHD-payload-swapped); pursue in parallel,
+  decisive only if both 8 MiB candidates fail.
 
 ### Safety for flash sessions
 
