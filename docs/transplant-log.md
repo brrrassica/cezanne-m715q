@@ -1034,7 +1034,19 @@ Either the Matisse PSP ROM reads our family-17h directories fine in
 first-gen/physical mode too, or it fails before any of that matters for
 a reason we have not yet isolated. With all three transplant candidates
 exhausted, the next activity is the operator's power-behaviour bisect
-(`docs/power-delivery.md`): re-flash the test-19 image
-(`8m-s2nobra-mem-ice-nospi`, `52d0491b…`, historically normal power
-behaviour with the 3600) without draining first, to separate
-image-correlated power symptoms from latched mule state.
+(`docs/power-delivery.md`), recorded as test 28 below.
+
+## Test 28 — power-behaviour bisect on `52d0491b…` re-flash: wedge/state, not image (2026-12-18)
+
+Operator-directed bisect of the power behaviour. Re-flashed the
+historically normal test-19 image (`8m-s2nobra-mem-ice-nospi`,
+`52d0491b…`; erase, program, two independent read-backs both
+byte-identical to the source) with the Ryzen 5 3600 installed and
+applied AC **without draining first**. The power behaviour did not
+return to its test-19 baseline: the board auto-powers at AC apply and
+the 4 s hold does not cut power — with an image that originally showed
+normal power behaviour on the same CPU. The image-correlated
+explanation is dead; the auto-power/dead-button state is latched mule
+state (EC/PMC side), independent of the flashed image. Full drain +
+CMOS coin-cell pull in progress as the next rung; analysis in
+`power-delivery.md`.

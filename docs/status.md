@@ -190,16 +190,18 @@ In order:
    DXE transplant or SMU path is validated.
 6. **Power-behaviour bisect** (operator plan, 2026-12-18): auto-power
    at AC apply + dead button (including the 4 s hold) appeared with the
-   test-20 session and survives AC cycles. Ladder: (a) one free
-   session with `8m-mts-v9-psp2` (already on flash, not yet powered);
-   (b) re-flash the test-19 image `8m-s2nobra-mem-ice-nospi`
-   (`52d0491b…`) **without** draining first — normal behaviour would
-   make the killer image-correlated (V9 closure delta), dead behaviour
-   implicates latched mule state; (c) full drain + CMOS pull and
-   re-observe; (d) if still murky, re-run `8m-mts-v9` (`c71f67ff…`)
-   and bisect inside the V9 closure (FCH/EC PEI modules are the first
-   build variant). Safety: never attach the CH341A clip with AC
-   connected; drain before every flash (see `power-delivery.md`).
+   test-20 session and survives AC cycles. **Result:** (a) psp2 free
+   session and (b) a `52d0491b…` re-flash **without draining** both
+   show auto-power + dead 4 s hold — with an image whose historical
+   3600 baseline was normal, so the killer is **latched mule state**
+   (EC/PMC), not the images; tests 20–27 no-POST conclusions unaffected.
+   Full drain + CMOS coin-cell pull in progress (step c). If the drain
+   clears it, adopt the drain ritual between sessions and watch whether
+   the state re-forms after the next dead-on AC pull; if it survives,
+   do an A6 clean-boot session (also validates the mule) before
+   resuming the transplant campaign. Safety: never attach the CH341A
+   clip with AC connected; drain before every flash (see
+   `power-delivery.md`).
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.

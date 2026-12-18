@@ -181,21 +181,25 @@ power-loss policy before AGESA crashes. Under this model auto-power is
 real evidence that family-17h code partially executes on the mule,
 which would move the failure point much deeper than assumed.
 
-### Discriminating A from B (zero-flash, start of the test-27 session)
+### Bisect result (2026-12-18): state, not image
 
-1. **Full power drain first** (board currently on): AC unplugged,
-   CMOS coin cell out, hold the power button ~60 s, wait a few
-   minutes, battery back in. Then apply AC with the current image:
-   - **Stays off; button powers it on; 4 s hold cuts power** → the
-     state was volatile (A). Run the drain ritual between sessions
-     from now on; power symptoms stop being a confounder.
-   - **Auto-powers again; 4 s hold still dead** → the state survives a
-     full drain: policy in EC NVRAM or VBAT-backed PM registers (A
-     strong variant), or the PMC is driven there by the image/CPU pair
-     (B). Follow up with the A6 control: boot the A6 to OS, shut down
-     cleanly, reinstall the 3600, then watch whether the behaviour
-     returns only with dead-on sessions — policy being rewritten by
-     the failing path would mean code executes deeper than assumed.
+Operator ran the ladder:
+
+- (a) Free session with `8m-mts-v9-psp2` (test 27): same signature.
+- (b) Re-flash of the historically normal test-19 image
+  (`8m-s2nobra-mem-ice-nospi`, `52d0491b…`, double read-back verified)
+  with the 3600 and AC applied **without draining first**: the power
+  behaviour did **not** return to its test-19 baseline — the board
+  still auto-powers at AC apply and the 4 s hold still does not cut
+  power.
+
+The image-correlated model (B) is therefore dead. The
+auto-power-on + dead-button state is **latched mule state** (EC/PMC),
+independent of which image is flashed. The no-POST conclusions of
+tests 20–27 are unaffected — they rest on video/NumLock, not on the
+power symptoms. Step (c) — full drain + CMOS coin-cell pull — in
+progress; the session protocol after the drain is unchanged (AC apply →
+auto-power? → short press → 4 s hold → pull AC → re-apply).
 
 ### Safety for flash sessions
 
