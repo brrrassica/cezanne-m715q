@@ -896,6 +896,11 @@ remaining depex-blocked module is the pre-existing `FchMultiFchPei`
 modules stay blocked as in stock AB350M. `MemDetect` was replaced with the
 AB350M V9 version so it dispatches with the V9 PPIs.
 
+(2026-12-18 operator correction: test 19 did **not** show the
+auto-power-on; that behaviour first appeared in the test-20 session —
+the first image carrying Ryzen code — and analysis of what it may mean
+is in `power-delivery.md`.)
+
 ## Test 20 — Ryzen 5 3600 on `8m-mts-v9` (`c71f67ff…`): still no POST (2026-12-17)
 
 Clip-flashed (`flashrom -p ch341a_spi`, full 8 MiB erase then write) and

@@ -272,6 +272,74 @@
 <li>Setup-only strings (<code>Adjust …</code>, <code>Pstate VID</code>) differ with the menu build, not necessarily with the hardware.</li>
 </ul>
 <p>For a physical answer, also compare the boards directly: VRM controller markings, phase counts, LDO/inductor population, and the power connector. The two body tags already show the same 20 V × 3.25 A (65 W) input.</p>
+<h2 id="no-post-power-behaviour-on-the-mule-tests-1927">No-POST power behaviour on the mule (tests 19–27)</h2>
+<p>Since the Ryzen 5 3600 was installed there is no POST on any image, but the power behaviour is <em>not</em> uniform: with the proven test-18 image (test 19) the board behaved normally at AC apply, while from the test-20 session onward the board powers on by itself when AC is applied and the power button does not respond to presses. The fan runs at nominal (fixed EC default) speed in all no-POST sessions.</p>
+<h3 id="timeline">Timeline</h3>
+<table>
+<thead>
+<tr>
+<th>Tests</th>
+<th>Image class</th>
+<th>POST?</th>
+<th>Auto-power / button</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>15–18</td>
+<td>A6-8570E + V1 images</td>
+<td>boots to OS</td>
+<td>normal button and power-loss behaviour</td>
+</tr>
+<tr>
+<td>19</td>
+<td>3600 + proven test-18 image</td>
+<td>no POST</td>
+<td><strong>no auto-power</strong> (operator-confirmed 2026-12-18)</td>
+</tr>
+<tr>
+<td>20–24</td>
+<td>3600 + PEI-only Matisse variants</td>
+<td>no POST</td>
+<td>auto-power-on <strong>first appears here</strong> (test-20 session) and repeats every session; button unresponsive</td>
+</tr>
+<tr>
+<td>25–26</td>
+<td>3600, incl. PSP/ABL transplants</td>
+<td>no POST</td>
+<td>same</td>
+</tr>
+<tr>
+<td>27</td>
+<td>3600 + <code>8m-mts-v9-psp2</code></td>
+<td>flash verified, awaiting boot evidence</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<h3 id="the-two-symptoms-individually">The two symptoms individually</h3>
+<p>Background (still true): on family-17h SoCs the PMC (SMU domain) firmware is loaded by the PSP from the SPI PSP directory before the x86 cores are released, and managing the SLP_S3#/SLP_S4#/SLP_S5# handshake is its job. Two consequences:</p>
+<ul>
+<li>A short power-button press is a firmware-mediated event (PWRBTN# → PMC → a suspend request that the OS/firmware stack consumes). On a machine whose firmware never runs, a short press doing nothing is <em>expected</em>, not anomalous.</li>
+<li>The 4-second hold is the hardware override path and does not need running firmware. If even that does not cut power, something at the EC/rail level is wrong.</li>
+</ul>
+<p>The nominal-speed fan fits the dead-firmware picture: fan PWM is firmware-driven (test 18's Full Speed change is visible exactly because firmware runs); at the EC default the fan sits at a fixed nominal duty.</p>
+<h3 id="the-test-1920-contrast-is-the-key-datum">The test-19/20 contrast is the key datum</h3>
+<ul>
+<li>Test 19 (3600 + the proven test-18 V1 image) did <strong>not</strong> auto-power.</li>
+<li>Auto-power-on first appeared in the test-20 session — the first image carrying Ryzen (Matisse V9) PEI code — and has repeated in every session since.</li>
+</ul>
+<p>Two mechanisms fit:</p>
+<p><strong>A. EC last-state latch (procedure artifact — the simpler model).</strong> The Lenovo EC implements "After Power Loss = Last State". Test 19's session began right after test 18's clean OS shutdown (last state off → stays off at AC apply). Every session since test 19 has ended with the only way available to stop a no-POST machine: pulling AC while it is stuck on — which re-latches "on" for the next AC apply. Under this model auto-power is a side effect of the test procedure, not a boot-depth signal, and it persists with any image until a clean shutdown happens.</p>
+<p><strong>B. Reprogrammed power policy (image-correlated).</strong> For PEI x86 code to run at all, the stock Gen1 PSP/ABL chain would have to run on the Matisse die far enough to release the cores. If it does — even partially — the V9 closure's FCH/EC PEI modules could reprogram the PM power-loss policy before AGESA crashes. Under this model auto-power is real evidence that family-17h code partially executes on the mule, which would move the failure point much deeper than assumed.</p>
+<h3 id="discriminating-a-from-b-zero-flash-one-session">Discriminating A from B (zero-flash, one session)</h3>
+<ol type="1">
+<li>While stuck-on: <strong>hold the button ≥ 4 s</strong>. If power cuts, the EC override works and the short-press deadness is normal dead-firmware behaviour.</li>
+<li>Re-apply AC. If the board <strong>stays off</strong> → consistent with A (the force-off set last state to off). If it <strong>auto-powers again</strong> → policy-level "always on", pointing to B.</li>
+<li>CMOS/standby drain between sessions is good hygiene either way.</li>
+</ol>
+<h3 id="what-to-record-for-test-27">What to record for test 27</h3>
+<p>Video/POST and NumLock remain primary. Power observations, in order: auto-power at AC apply, short-press effect, 4 s hold result, and whether auto-power returns on the next AC apply. Under A the auto-power presence/absence says nothing about the image quality; the 4 s-hold outcome and any video are the signals that matter.</p>
 <h2 id="related">Related</h2>
 <ul>
 <li><a href="power-limits.html"><code>power-limit.md</code></a> - capping power at runtime or in firmware.</li>
@@ -296,6 +364,12 @@
 <li class="lvl2"><a href="#gen-2-module-inventory-evidence-strings">Gen-2 module inventory (evidence strings)</a></li>
 <li class="lvl2"><a href="#what-this-proves-and-does-not-prove">What this proves and does not prove</a></li>
 <li class="lvl2"><a href="#comparing-with-the-older-mule-uefi">Comparing with the older mule UEFI</a></li>
+<li class="lvl2"><a href="#no-post-power-behaviour-on-the-mule-tests-1927">No-POST power behaviour on the mule (tests 19–27)</a></li>
+<li class="lvl3"><a href="#timeline">Timeline</a></li>
+<li class="lvl3"><a href="#the-two-symptoms-individually">The two symptoms individually</a></li>
+<li class="lvl3"><a href="#the-test-1920-contrast-is-the-key-datum">The test-19/20 contrast is the key datum</a></li>
+<li class="lvl3"><a href="#discriminating-a-from-b-zero-flash-one-session">Discriminating A from B (zero-flash, one session)</a></li>
+<li class="lvl3"><a href="#what-to-record-for-test-27">What to record for test 27</a></li>
 <li class="lvl2"><a href="#related">Related</a></li>
 </ul></nav>
 </div>

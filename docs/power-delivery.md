@@ -110,6 +110,89 @@ For a physical answer, also compare the boards directly: VRM controller
 markings, phase counts, LDO/inductor population, and the power connector.
 The two body tags already show the same 20 V × 3.25 A (65 W) input.
 
+## No-POST power behaviour on the mule (tests 19–27)
+
+Since the Ryzen 5 3600 was installed there is no POST on any image, but
+the power behaviour is *not* uniform: with the proven test-18 image
+(test 19) the board behaved normally at AC apply, while from the
+test-20 session onward the board powers on by itself when AC is applied
+and the power button does not respond to presses. The fan runs at
+nominal (fixed EC default) speed in all no-POST sessions.
+
+### Timeline
+
+| Tests | Image class | POST? | Auto-power / button |
+| --- | --- | --- | --- |
+| 15–18 | A6-8570E + V1 images | boots to OS | normal button and power-loss behaviour |
+| 19 | 3600 + proven test-18 image | no POST | **no auto-power** (operator-confirmed 2026-12-18) |
+| 20–24 | 3600 + PEI-only Matisse variants | no POST | auto-power-on **first appears here** (test-20 session) and repeats every session; button unresponsive |
+| 25–26 | 3600, incl. PSP/ABL transplants | no POST | same |
+| 27 | 3600 + `8m-mts-v9-psp2` | flash verified, awaiting boot evidence | — |
+
+### The two symptoms individually
+
+Background (still true): on family-17h SoCs the PMC (SMU domain)
+firmware is loaded by the PSP from the SPI PSP directory before the x86
+cores are released, and managing the SLP_S3#/SLP_S4#/SLP_S5# handshake
+is its job. Two consequences:
+
+- A short power-button press is a firmware-mediated event (PWRBTN# →
+  PMC → a suspend request that the OS/firmware stack consumes). On a
+  machine whose firmware never runs, a short press doing nothing is
+  *expected*, not anomalous.
+- The 4-second hold is the hardware override path and does not need
+  running firmware. If even that does not cut power, something at the
+  EC/rail level is wrong.
+
+The nominal-speed fan fits the dead-firmware picture: fan PWM is
+firmware-driven (test 18's Full Speed change is visible exactly because
+firmware runs); at the EC default the fan sits at a fixed nominal duty.
+
+### The test-19/20 contrast is the key datum
+
+- Test 19 (3600 + the proven test-18 V1 image) did **not** auto-power.
+- Auto-power-on first appeared in the test-20 session — the first image
+  carrying Ryzen (Matisse V9) PEI code — and has repeated in every
+  session since.
+
+Two mechanisms fit:
+
+**A. EC last-state latch (procedure artifact — the simpler model).**
+The Lenovo EC implements "After Power Loss = Last State". Test 19's
+session began right after test 18's clean OS shutdown (last state off →
+stays off at AC apply). Every session since test 19 has ended with the
+only way available to stop a no-POST machine: pulling AC while it is
+stuck on — which re-latches "on" for the next AC apply. Under this
+model auto-power is a side effect of the test procedure, not a
+boot-depth signal, and it persists with any image until a clean
+shutdown happens.
+
+**B. Reprogrammed power policy (image-correlated).** For PEI x86 code
+to run at all, the stock Gen1 PSP/ABL chain would have to run on the
+Matisse die far enough to release the cores. If it does — even
+partially — the V9 closure's FCH/EC PEI modules could reprogram the PM
+power-loss policy before AGESA crashes. Under this model auto-power is
+real evidence that family-17h code partially executes on the mule,
+which would move the failure point much deeper than assumed.
+
+### Discriminating A from B (zero-flash, one session)
+
+1. While stuck-on: **hold the button ≥ 4 s**. If power cuts, the EC
+   override works and the short-press deadness is normal dead-firmware
+   behaviour.
+2. Re-apply AC. If the board **stays off** → consistent with A (the
+   force-off set last state to off). If it **auto-powers again** →
+   policy-level "always on", pointing to B.
+3. CMOS/standby drain between sessions is good hygiene either way.
+
+### What to record for test 27
+
+Video/POST and NumLock remain primary. Power observations, in order:
+auto-power at AC apply, short-press effect, 4 s hold result, and
+whether auto-power returns on the next AC apply. Under A the
+auto-power presence/absence says nothing about the image quality; the
+4 s-hold outcome and any video are the signals that matter.
+
 ## Related
 
 - [`power-limit.md`](power-limit.md) - capping power at runtime or in
