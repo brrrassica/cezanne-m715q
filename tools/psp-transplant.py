@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Add the AB350M family-17h PSP/ABL/BHD boot stack to an 8 MiB M715q image.
 
-Usage: psp-transplant.py <base-8m-rom> <donor-ab350m-rom> <out-rom>
+Usage: psp-transplant.py <base-8m-rom> <donor-ab350m-rom> <out-rom> [--efs-rel-bios]
 
 The Gen 1 M715q EFS only fills the legacy `psp_directory` field (0x10),
 which family 15h (A6-8570E) uses.  Family 17h looks at
@@ -21,8 +21,15 @@ family-17h path for Matisse (PSP ID 0xbc0a0100):
     PSP payloads, so the legacy `$PSP`/A6 path is left intact;
   * a new compressed BIOS reset image wrapping this image's PEI FV in the
     same section stream layout as the donor (raw section + FV image);
-  * the EFS family-17h pointers, with the second-gen/address-mode word
-    left as stock (physical mode) so the legacy path is unchanged.
+  * the EFS family-17h pointers.  Default keeps the second-gen/address-mode
+    word stock (physical mode) and writes 8 MiB MMIO physical pointers.
+    With `--efs-rel-bios` the EFS level is shaped exactly like the donor
+    instead: the multi-gen word 0x24 is set to 0xfffffffe (REL-BIOS mode),
+    `new_psp_directory` (0x14), the BHD pointer (0x20) and a one-entry
+    `2BHD` combo (0x28, additional_info copied verbatim from the donor)
+    are written as plain flash offsets, and the donor's combo
+    `additional_info` is used, leaving only the legacy A6 `$PSP` path
+    (0x10, physical) untouched.
 
 Only a few contiguous regions are touched: the main FV free space (as one
 valid FFS pad file), one untouched gap inside the legacy PSP payload area,
@@ -159,10 +166,14 @@ def parse_psp_dir(buf, off):
 
 
 def main():
-    if len(sys.argv) != 4:
+    args = sys.argv[1:]
+    efs_rel_bios = '--efs-rel-bios' in args
+    if efs_rel_bios:
+        args.remove('--efs-rel-bios')
+    if len(args) != 3:
         print(__doc__)
         return 2
-    base_path, donor_path, out_path = sys.argv[1:]
+    base_path, donor_path, out_path = args
     base = bytearray(open(base_path, 'rb').read())
     donor = open(donor_path, 'rb').read()
     assert len(base) == FLASH_SIZE, len(base)
@@ -220,11 +231,23 @@ def main():
             payload_srcs[src] = cursor
             cursor += size
 
+    # With --efs-rel-bios, also place a one-entry 2BHD combo after the
+    # payloads, mimicking the donor's EFS structure (bios3_entry); after
+    # the payloads so nothing else in the gap moves.
+    combo2bhd_off = None
+    if efs_rel_bios:
+        cursor = align(cursor, 0x100)
+        combo2bhd_off = cursor
+        cursor += 0x30
+
     # combo directory (we also leave it in the gap before the BHD).
     combo = bytearray(0x30)
     combo[0:4] = b'2PSP'
     put_u32(combo, 8, 1)            # entry count
-    put_u32(combo, 12, 0)           # lookup mode, as donor
+    if efs_rel_bios:
+        combo[12:16] = donor[0xe700c:0xe7010]   # donor combo additional_info
+    else:
+        put_u32(combo, 12, 0)           # lookup mode, as donor
     # entry: flags, PSP ID, pointer (MMIO physical), reserved
     put_u32(combo, 0x20, 0)
     put_u32(combo, 0x24, MATISSE_PSP_ID)
@@ -291,6 +314,19 @@ def main():
     set_dir_checksum(bhd, 0, len(bhd))
     overlay[bhd_off] = bytes(bhd)
 
+    # One-entry 2BHD combo (bios3_entry), donor-shaped: plain REL-BIOS
+    # pointer to the BHD, additional_info copied verbatim from the donor.
+    if efs_rel_bios:
+        combo2bhd = bytearray(0x30)
+        combo2bhd[0:4] = b'2BHD'
+        put_u32(combo2bhd, 8, 1)
+        combo2bhd[0xc:0x10] = donor[0xe780c:0xe7810]
+        put_u32(combo2bhd, 0x20, 0)              # selector, as donor
+        put_u32(combo2bhd, 0x24, MATISSE_PSP_ID)
+        put_u32(combo2bhd, 0x28, bhd_off)        # plain flash offset
+        set_dir_checksum(combo2bhd, 0, 0x30)
+        overlay[combo2bhd_off] = bytes(combo2bhd)
+
     # Fill the combo pointer now that dir4_off is known (physical 8 MiB).
     c = bytearray(overlay[combo_off])
     put_u32(c, 0x28, MMIO_BASE + dir4_off)
@@ -321,13 +357,30 @@ def main():
     file[0:24] = hdr
     base[pad_off:pad_off + pad_end] = file
 
-    # ---- EFS: new family-17h pointers, keeping physical mode ----------
-    # Legacy psp_directory at 0x10 and second-gen word at 0x24 stay stock.
-    psp_ptr = MMIO_BASE + combo_off
-    bhd_ptr = MMIO_BASE + bhd_off
-    put_u32(base, EFS_OFF + 0x14, psp_ptr)
-    for field in (0x18, 0x1C, 0x20, 0x28):
-        put_u32(base, EFS_OFF + field, bhd_ptr)
+    # ---- EFS: new family-17h pointers ----------------------------------
+    # Legacy psp_directory at 0x10 stays stock (A6 path, physical) either way.
+    if efs_rel_bios:
+        # Donor-shaped second-gen EFS: multi-gen word marks REL-BIOS mode
+        # and all family-17h pointers are plain flash offsets, exactly as
+        # the AB350M image uses them.  Donor bios0/bios1 (0x18/0x1c) hold
+        # physical pointers to other-generation BHDs we do not have, so
+        # they stay erased.
+        put_u32(base, EFS_OFF + 0x14, combo_off)
+        put_u32(base, EFS_OFF + 0x18, 0xffffffff)
+        put_u32(base, EFS_OFF + 0x1c, 0xffffffff)
+        put_u32(base, EFS_OFF + 0x20, bhd_off)
+        put_u32(base, EFS_OFF + 0x24, 0xfffffffe)
+        put_u32(base, EFS_OFF + 0x28, combo2bhd_off)
+        print(f'  EFS: REL-BIOS mode (0x24=0xfffffffe), new_psp_directory='
+              f'{combo_off:#x}, bios2={bhd_off:#x}, 2BHD={combo2bhd_off:#x}')
+    else:
+        psp_ptr = MMIO_BASE + combo_off
+        bhd_ptr = MMIO_BASE + bhd_off
+        put_u32(base, EFS_OFF + 0x14, psp_ptr)
+        for field in (0x18, 0x1C, 0x20, 0x28):
+            put_u32(base, EFS_OFF + field, bhd_ptr)
+        print(f'  EFS: physical mode, new_psp_directory={psp_ptr:#x}, '
+              f'bios*={bhd_ptr:#x}')
 
     with open(out_path, 'wb') as f:
         f.write(base)
@@ -342,8 +395,8 @@ def main():
           f'({pad_end:#x} B), free tail {MAIN_FV_END - file_end:#x} B')
     print(f'  legacy gap: combo @ {combo_off:#x}, BHD @ {bhd_off:#x}, '
           f'payloads end {cursor:#x}, gap end {gap_end:#x}')
-    print(f'  EFS: new_psp_directory={psp_ptr:#x}, bios*={bhd_ptr:#x}')
-    print(f'  BHD entries: {len(bhd_entries)} (dropped APOB_NV_COPY)')
+    print(f'  BHD entries: {len(bhd_entries)} (dropped APOB_NV_COPY)'
+          + (f', 2BHD combo @ {combo2bhd_off:#x}' if efs_rel_bios else ''))
     return 0
 
 
