@@ -244,6 +244,16 @@ This is not socket damage or pin incompatibility — AM4 keeps these
 functions pin-compatible; it is the power-side signature of a die
 whose power-management firmware never loaded.
 
+**Thermal confirmation (operator, all 3600 sessions):** the Ryzen
+5 3600 never got warm — not even once, in any session, including the
+donor-stack transplants — despite the 35 W-class cooling loop, which
+would warm a live 65 W die quickly; Bristol Ridge sessions get toasty
+around the socket. A cold die under spinning rails means the SoC never
+progressed past the PSP boot ROM: no SMU firmware, no memory training
+(IMC training is measurably hot), no core release. The die draws only
+standby-level power — firmware-locked at the front door in every
+3600 session, with our BR-era content and with the donor stacks alike.
+
 ### Canary (with a caveat)
 
 Self-power with the 3600 ≈ "no PMC firmware ran this session" is a
