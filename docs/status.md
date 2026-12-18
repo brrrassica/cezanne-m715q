@@ -208,20 +208,38 @@ In order:
    implicated (AM4 keeps these pin-compatible; the donor AB350M boots
    both Bristol Ridge and the 3600 on the same board via firmware).
    Next: put the 3600 into the AB350M-HDV donor with its stock 10.50
-   BIOS — POST rules the PSB-fused-chip theory out (points at donor
-   APCB/board mismatch next); no POST while the board's own chip works
-   all but confirms an OEM-fused chip, which would mean only that OEM's
-   signed PSP content can ever run on it.
-5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
-   (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
-   a socket, then test the existing 8 MiB image in the top half first.
-6. Serial console is shelved until the `COM1` header pinout/levels are
+   BIOS — **superseded (2026-12-18):** the 3600 is the chip that came
+   out of the donor board (known-good, retail, unfused — it boots
+   Matisse content there), so the fused-chip theory and that test are
+   both dead. The failure locus is board/image-side: the same chip and
+   the same PSP content work on the donor and never pass the PSP boot
+   ROM on the mule, and the die never got warm in any 3600 session (no
+   SMU FW, no training, ever). Leading explanation now: 8 MiB
+   address-mode resolution (see `power-delivery.md` matrix — the
+   second-gen+physical quadrant was never tested; REL-BIOS offsets may
+   assume a fixed `0xff000000` base that an 8 MiB part cannot satisfy).
+   Item 7 (16 MiB SPI swap) is upgraded from background plan to the
+   decisive experiment.
+7. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
+   (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash) — now the
+   **decisive experiment**: a 16 MiB part mapped at `0xff000000` makes
+   every donor address valid as-is, removing all relocation/EFS
+   variables in one step. Order of tests: (i) donor image **verbatim**
+   — a warm/initialising die (PMC init, changed power behaviour, even
+   failed donor-APCB training on SODIMM topology) proves the whole PSP
+   stage works on the mule and reduces the problem to BHD/APCB/PEI
+   adaptation; (ii) donor image with only the BHD payload swapped for
+   our PEI closure. A still-cold die indicts board-level hardware
+   (SPI controller/strapping/EC differences vs the ASRock) instead.
+   Program the chip in a socket, then test the existing 8 MiB image in
+   the top half first.
+8. Serial console is shelved until the `COM1` header pinout/levels are
    known; the breadcrumb image (`8m-v1net-bc`) is ready to test then.
-7. Check which `CbsSetupDxe*` runs and whether the NBIO Common Options page
+9. Check which `CbsSetupDxe*` runs and whether the NBIO Common Options page
    is reachable (`docs/ctdp.md`).
-8. Measure wall power with a meter; decide whether cTDP in setup is enough
+10. Measure wall power with a meter; decide whether cTDP in setup is enough
    or whether a firmware default/image change is needed.
-9. Only then attempt Layer B (ABL/SMU) and an enforced power cap.
+11. Only then attempt Layer B (ABL/SMU) and an enforced power cap.
 
 ## Acceptance criteria
 

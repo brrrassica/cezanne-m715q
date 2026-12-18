@@ -265,21 +265,50 @@ treat it as diagnostic mainly in combination with other evidence.
 
 ### Pivotal next test: the 3600 in the donor board
 
-A Ryzen chip's PSB (platform secure boot) fuses live in the chip
-itself. A boxed retail 3600 ships unfused and will run any vendor's
-signed PSP bootloader; an OEM/tray pull fused by its original OEM
-rejects all non-OEM-signed PSP content. A fused chip would reproduce
-exactly the unchanged no-POST signature of tests 25–27 despite
-donor-proven, psptool-clean directories — and would explain why EFS
-shaping (test 27) changed nothing.
+Superseded (2026-12-18, operator): the Ryzen 5 3600 is a known-good
+retail chip that was pulled from the AB350M-HDV donor board, where it
+booted Matisse content on its stock 10.50 BIOS. The PSB-fused-chip
+theory is therefore dead (retail chips ship unfused, and this chip
+proven runs ASRock-signed PSP content), and a donor-board chip test is
+moot. The failure locus is confirmed to be board/image-side: the same
+chip + the same PSP content work on the donor board, and never get past
+the PSP boot ROM on the mule, in any EFS layout so far.
 
-Decisive, zero-build test: put the Ryzen 5 3600 into the AB350M-HDV
-donor board with its stock 10.50 BIOS. If it POSTs, the fused-chip
-theory is dead and the campaign points at downstream blockers (donor
-APCB board mismatch is the next); if it does not POST while the
-board's own chip does, the chip is almost certainly PSB-fused — which
-would mean only that OEM's signed PSP content can ever run on it, and
-the transplant campaign needs a pivot.
+### The 8 MiB address-mode matrix (what each test actually exercised)
+
+With the chip exonerated, the surviving explanation is how the Matisse
+PSP boot ROM resolves directory addresses on an 8 MiB part:
+
+| EFS mode | Pointer style | Resolves on 8 MiB? | Test |
+| --- | --- | --- | --- |
+| first-gen/physical (`0x24=0xffffffff`, stock Gen1 gen word) | physical `0xff8a1400` in `0x14` | only if the ROM reads `0x14` in this mode AND treats it physical | 25, 26 |
+| REL-BIOS (`0x24=0xfffffffe`) | plain `0xa1400` | only if the REL-BIOS base is window-relative (`0xff800000`); if it is fixed `0xff000000`, plain offsets land below an 8 MiB part's window | 27 |
+
+Both observed failures are consistent with the ROM always running in
+REL-BIOS mode (the stock Gen1 EFS generation word may already imply
+it), so the physical pointers of tests 25/26 were read as offsets
+(garbage), and test 27's plain offsets only work if the base is
+window-relative — which the unchanged cold-die result argues against.
+The quadrant "second-gen mode + physical pointers" has never been
+tested, and may not even be encodable per the coreboot mode rule.
+
+### Decisive experiment: 16 MiB SPI chip + verbatim donor image
+
+A 16 MiB part (e.g. W25Q128) mapped at `0xff000000` makes every donor
+address valid as-is: REL-BIOS base, all plain offsets, EFS verbatim.
+Flashing the donor image verbatim (first test), then with only the BHD
+payload swapped for our PEI closure (second test), separates:
+
+- **PSP stage runs on the mule** (die warms up, PMC initialises, power
+  behaviour changes, even if donor-APCB training then fails on the
+  SODIMM topology) → the whole problem reduces to BHD/APCB/PEI board
+  adaptation, which the test 15–18 pipeline already handles.
+- **Still cold** → the blocker is board-level hardware (SPI
+  controller/strapping/EC differences vs the ASRock), not address
+  arithmetic — and we will know it precisely.
+
+Requires sourcing a 16 MiB SPI chip for the mule; the stock 8 MiB
+W25Q64 stays the fallback/reference.
 
 ### Safety for flash sessions
 

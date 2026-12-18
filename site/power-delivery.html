@@ -364,8 +364,41 @@
 <h3 id="canary-with-a-caveat">Canary (with a caveat)</h3>
 <p>Self-power with the 3600 ≈ "no PMC firmware ran this session" is a useful indicator for stock-content images, but confounded for donor-content images: donor SMU firmware configured for the AB350M (whose default AC-restore policy may be power-on) could initialise the PMC and still self-power. Record the behaviour for every session, but treat it as diagnostic mainly in combination with other evidence.</p>
 <h3 id="pivotal-next-test-the-3600-in-the-donor-board">Pivotal next test: the 3600 in the donor board</h3>
-<p>A Ryzen chip's PSB (platform secure boot) fuses live in the chip itself. A boxed retail 3600 ships unfused and will run any vendor's signed PSP bootloader; an OEM/tray pull fused by its original OEM rejects all non-OEM-signed PSP content. A fused chip would reproduce exactly the unchanged no-POST signature of tests 25–27 despite donor-proven, psptool-clean directories — and would explain why EFS shaping (test 27) changed nothing.</p>
-<p>Decisive, zero-build test: put the Ryzen 5 3600 into the AB350M-HDV donor board with its stock 10.50 BIOS. If it POSTs, the fused-chip theory is dead and the campaign points at downstream blockers (donor APCB board mismatch is the next); if it does not POST while the board's own chip does, the chip is almost certainly PSB-fused — which would mean only that OEM's signed PSP content can ever run on it, and the transplant campaign needs a pivot.</p>
+<p>Superseded (2026-12-18, operator): the Ryzen 5 3600 is a known-good retail chip that was pulled from the AB350M-HDV donor board, where it booted Matisse content on its stock 10.50 BIOS. The PSB-fused-chip theory is therefore dead (retail chips ship unfused, and this chip proven runs ASRock-signed PSP content), and a donor-board chip test is moot. The failure locus is confirmed to be board/image-side: the same chip + the same PSP content work on the donor board, and never get past the PSP boot ROM on the mule, in any EFS layout so far.</p>
+<h3 id="the-8-mib-address-mode-matrix-what-each-test-actually-exercised">The 8 MiB address-mode matrix (what each test actually exercised)</h3>
+<p>With the chip exonerated, the surviving explanation is how the Matisse PSP boot ROM resolves directory addresses on an 8 MiB part:</p>
+<table>
+<thead>
+<tr>
+<th>EFS mode</th>
+<th>Pointer style</th>
+<th>Resolves on 8 MiB?</th>
+<th>Test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>first-gen/physical (<code>0x24=0xffffffff</code>, stock Gen1 gen word)</td>
+<td>physical <code>0xff8a1400</code> in <code>0x14</code></td>
+<td>only if the ROM reads <code>0x14</code> in this mode AND treats it physical</td>
+<td>25, 26</td>
+</tr>
+<tr>
+<td>REL-BIOS (<code>0x24=0xfffffffe</code>)</td>
+<td>plain <code>0xa1400</code></td>
+<td>only if the REL-BIOS base is window-relative (<code>0xff800000</code>); if it is fixed <code>0xff000000</code>, plain offsets land below an 8 MiB part's window</td>
+<td>27</td>
+</tr>
+</tbody>
+</table>
+<p>Both observed failures are consistent with the ROM always running in REL-BIOS mode (the stock Gen1 EFS generation word may already imply it), so the physical pointers of tests 25/26 were read as offsets (garbage), and test 27's plain offsets only work if the base is window-relative — which the unchanged cold-die result argues against. The quadrant "second-gen mode + physical pointers" has never been tested, and may not even be encodable per the coreboot mode rule.</p>
+<h3 id="decisive-experiment-16-mib-spi-chip--verbatim-donor-image">Decisive experiment: 16 MiB SPI chip + verbatim donor image</h3>
+<p>A 16 MiB part (e.g. W25Q128) mapped at <code>0xff000000</code> makes every donor address valid as-is: REL-BIOS base, all plain offsets, EFS verbatim. Flashing the donor image verbatim (first test), then with only the BHD payload swapped for our PEI closure (second test), separates:</p>
+<ul>
+<li><strong>PSP stage runs on the mule</strong> (die warms up, PMC initialises, power behaviour changes, even if donor-APCB training then fails on the SODIMM topology) → the whole problem reduces to BHD/APCB/PEI board adaptation, which the test 15–18 pipeline already handles.</li>
+<li><strong>Still cold</strong> → the blocker is board-level hardware (SPI controller/strapping/EC differences vs the ASRock), not address arithmetic — and we will know it precisely.</li>
+</ul>
+<p>Requires sourcing a 16 MiB SPI chip for the mule; the stock 8 MiB W25Q64 stays the fallback/reference.</p>
 <h3 id="safety-for-flash-sessions">Safety for flash sessions</h3>
 <p>The board now powers itself on at AC apply. Never attach the CH341A clip with AC connected, and drain before every flash so the board cannot self-power with the programmer attached.</p>
 <h3 id="what-to-record-for-test-27">What to record for test 27</h3>
@@ -402,6 +435,8 @@
 <li class="lvl3"><a href="#a-b-cpu-result-2026-12-18-behaviour-follows-the-socket-content-in-real-time">A-B CPU result (2026-12-18): behaviour follows the socket content in real time</a></li>
 <li class="lvl3"><a href="#canary-with-a-caveat">Canary (with a caveat)</a></li>
 <li class="lvl3"><a href="#pivotal-next-test-the-3600-in-the-donor-board">Pivotal next test: the 3600 in the donor board</a></li>
+<li class="lvl3"><a href="#the-8-mib-address-mode-matrix-what-each-test-actually-exercised">The 8 MiB address-mode matrix (what each test actually exercised)</a></li>
+<li class="lvl3"><a href="#decisive-experiment-16-mib-spi-chip--verbatim-donor-image">Decisive experiment: 16 MiB SPI chip + verbatim donor image</a></li>
 <li class="lvl3"><a href="#safety-for-flash-sessions">Safety for flash sessions</a></li>
 <li class="lvl3"><a href="#what-to-record-for-test-27">What to record for test 27</a></li>
 <li class="lvl2"><a href="#related">Related</a></li>
