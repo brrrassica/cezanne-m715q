@@ -90,8 +90,8 @@ the compressed FVMAIN_COMPACT may change (tests 9–11); the 16 MiB
 | `8m-mts-v9` | full Matisse AB350M V9 PEI closure incl. all five family SoC modules, AB350M PSP PEIMs, FCH wrappers, `MemDetect` | 47 donor modules (`manifests/ab350m-matisse.txt`); V1 `AmdProcessorInitPeim`/`AmdInitPostPeim` removed; all Matisse modules depex-satisfied; only pre-existing `FchMultiFchPei` (`c076ec1b`) and V1/recovery modules blocked; pad ~558 KB; clip-flashed with 3600, **no POST** (test 20 — keyboard dead, fan nominal); `c71f67ff…` |
 | `8m-mts-v9-mcu` | `8m-mts-v9` + V1 `AmdProcessorInitPeim` retained and injected with Matisse microcode | 47 donor modules plus kept V1 CPU-init file (count 2→3, new table in pad); files 121; pad ~154 KB; clip-flashed with 3600, **no POST** (test 21 — keyboard dead, fan nominal); `f5d78216…` |
 | `8m-mts-v9-min-psp` | `8m-mts-v9-min` + donor family-17h boot stack via `tools/psp-transplant.py`: relocated AB350M Zen1/Zen2 `$PSP` dir 4 (BL 0.8.0.97, ABL0–7 21.9.27.1) in a main-FV pad file, one-entry `2PSP` combo (Matisse `0xbc0a0100`), relocated Matisse `$BHD` (APCB, PMU firmware, Matisse microcode, APOB_NV entry dropped) in the unused legacy-PSP gap `0xa1340–0xf3000`, PEI FV wrapped as the compressed BHD BIOS reset image, EFS `0x14`/`0x18/0x1c/0x20/0x28` filled as 8 MiB MMIO physical pointers, legacy A6 `$PSP` path untouched | pspTool parses legacy `$PSP`, new `$PSP` (Zen 2 `0xbc0a0100`) and `$BHD` with clean checksums; flash verified with double read-back; clip-flashed with 3600, **no POST** (test 25 — same signature as tests 20–24); `d1f15ec9…` |
-| `8m-mts-v9-psp` | full `8m-mts-v9` closure + the same family-17h PSP/ABL/BHD transplant | pspTool clean; flash verified with double read-back, clip-flashed with 3600 (test 26 — awaiting boot evidence); `3516930f…` |
-| `8m-mts-v9-psp2` | `8m-mts-v9-psp` + donor-shaped second-gen EFS (`--efs-rel-bios`): multi-gen word `0x24=0xfffffffe` (REL-BIOS mode), `new_psp_directory` (`0xa1400`), BHD (`0x20=0xa1500`) and a one-entry `2BHD` combo (`0x28=0xc6100`, donor `additional_info` verbatim) as plain flash offsets, donor combo `additional_info` copied into the `2PSP` header, `bios0/bios1` (`0x18/0x1c`) erased as in a Matisse-only image; 62-byte diff vs `8m-mts-v9-psp`, everything else byte-identical | pspTool clean (only the benign 8M-ROM-size note); built as the next candidate if test 26 fails with the same signature; `83c15815…` |
+| `8m-mts-v9-psp` | full `8m-mts-v9` closure + the same family-17h PSP/ABL/BHD transplant | pspTool clean; clip-flashed with 3600 as test 26 — **no POST, same signature as tests 20–25**; `3516930f…` |
+| `8m-mts-v9-psp2` | `8m-mts-v9-psp` + donor-shaped second-gen EFS (`--efs-rel-bios`): multi-gen word `0x24=0xfffffffe` (REL-BIOS mode), `new_psp_directory` (`0xa1400`), BHD (`0x20=0xa1500`) and a one-entry `2BHD` combo (`0x28=0xc6100`, donor `additional_info` verbatim) as plain flash offsets, donor combo `additional_info` copied into the `2PSP` header, `bios0/bios1` (`0x18/0x1c`) erased as in a Matisse-only image; 62-byte diff vs `8m-mts-v9-psp`, everything else byte-identical | pspTool clean (only the benign 8M-ROM-size note); **test 27 — flashing next**; `83c15815…` |
 | `8m-v0-psp` | stock `8m-v0` + the same transplant (A6 legacy path left intact as a control) | pspTool clean; queued behind `8m-mts-v9-psp`; `1ba687db…` |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
@@ -171,23 +171,19 @@ In order:
    OS-flashed, **BOOTS TO OS** on the A6-8570E with internal access
    unlocked.
 5. **CURRENT:** 3600 attempts on `52d0491b…`, the five PEI-only
-   `8m-mts-*` variants (tests 19–24) and the first PSP/ABL transplant
-   image `8m-mts-v9-min-psp` (`d1f15ec9…`, test 25) all gave no POST.
-   `8m-mts-v9-psp` (`3516930f…`) is clip-flashed and verified as
-   test 26. Donor EFS comparison (2026-12-18) sharpened the next
-   variable: the donor sets the multi-gen word `0x24=0xfffffffe`
-   (REL-BIOS) and addresses all family-17h directories with plain flash
-   offsets (`0x14=0xe7000`, `0x20=0x5df000`, `0x28=0xe7800`), while our
-   current images keep `0x24=0xffffffff` (first-gen/physical) and use
-   MMIO pointers. The donor-shaped variant `8m-mts-v9-psp2`
-   (`83c15815…`, 62-byte diff) is built and validated, ready to flash
-   if test 26 fails with the same signature; the `8m-v0-psp` A6 control
-   stays queued behind it. Risk note for the REL-BIOS variant: if the
-   Bristol Ridge PSP ROM also honours `0x24`, the legacy A6 path
-   (`0x10`, physical) could regress — acceptable on the mule, and the
-   A6 control variant keeps a fallback. Do not pursue Cezanne/5600G
-   until a Matisse image boots. cTDP 45 W stays deferred until a V9 CBS
-   DXE transplant or SMU path is validated.
+   `8m-mts-*` variants (tests 19–24), `8m-mts-v9-min-psp` (`d1f15ec9…`,
+   test 25) and `8m-mts-v9-psp` (`3516930f…`, test 26, full V9 PEI
+   closure + PSP transplant) all gave no POST with the same signature.
+   `8m-mts-v9-psp2` (`83c15815…`) — the single-variable donor-shaped
+   REL-BIOS EFS variant (mode word `0x24=0xfffffffe`, plain flash
+   offsets, verbatim donor combo `additional_info`, one-entry `2BHD`
+   combo; 62-byte diff vs test 26) — is the next flash (test 27); the
+   `8m-v0-psp` A6 control stays queued behind it. Risk note for the
+   REL-BIOS variant: if the Bristol Ridge PSP ROM also honours `0x24`,
+   the legacy A6 path (`0x10`, physical) could regress — acceptable on
+   the mule, and the A6 control variant keeps a fallback. Do not pursue
+   Cezanne/5600G until a Matisse image boots. cTDP 45 W stays deferred
+   until a V9 CBS DXE transplant or SMU path is validated.
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.

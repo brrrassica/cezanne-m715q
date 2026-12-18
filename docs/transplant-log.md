@@ -986,3 +986,25 @@ candidates: `8m-mts-v9-psp` (`3516930f…`, same stack, full V9 PEI
 closure in the reset image), then a donor-mimicking EFS-mode variant
 with REL-BIOS offsets and the second-gen words set, keeping the legacy
 A6 `$PSP` path intact.
+
+## Test 26 — Ryzen 5 3600 on `8m-mts-v9-psp` (`3516930f…`): still no POST (2026-12-18)
+
+Second image carrying the donor family-17h boot stack, this time with
+the full V9 PEI closure (full PEI closure + PSP transplant) in the
+compressed BIOS reset image. Clip-flashed with erase, program and two
+independent read-backs (`flashrom -p ch341a_spi -E`, then `-n -w`, then
+two `-r`; both read-backs were byte-identical to the source,
+`3516930f5784ea30261a2a564455fd7711a6ac0eaec523b017862378da2e844f`) and
+powered the mule with the Ryzen 5 3600 still installed. No boot: exactly
+the same signature as tests 20–25.
+
+With the PEI-closure variable now also eliminated, the EFS address-mode
+hypothesis stands as the leading suspect. The donor AB350M image
+(known-good for Matisse) sets the EFS mode word `0x24=0xfffffffe`
+(second-gen/REL-BIOS) and addresses all family-17h directories with
+plain flash offsets (`0x14=0xe7000` 2PSP, `0x20=0x5df000` BHD,
+`0x28=0xe7800` 2BHD), while tests 25/26 keep `0x24=0xffffffff`
+(first-gen/physical) with MMIO pointers. Next candidate: `8m-mts-v9-psp2`
+(`83c15815…`), the identical image with only a donor-shaped EFS mode
+(62-byte diff): REL-BIOS words, plain offsets, verbatim donor combo
+`additional_info`, and a one-entry `2BHD` combo like the donor carries.
