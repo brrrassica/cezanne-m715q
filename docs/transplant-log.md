@@ -1013,3 +1013,28 @@ plain flash offsets (`0x14=0xe7000` 2PSP, `0x20=0x5df000` BHD,
 (`83c15815…`), the identical image with only a donor-shaped EFS mode
 (62-byte diff): REL-BIOS words, plain offsets, verbatim donor combo
 `additional_info`, and a one-entry `2BHD` combo like the donor carries.
+
+## Test 27 — Ryzen 5 3600 on `8m-mts-v9-psp2` (`83c15815…`): still no POST (2026-12-18)
+
+Third image carrying the donor family-17h boot stack, identical to
+test 26 except the donor-shaped EFS: mode word `0x24=0xfffffffe`
+(second-gen/REL-BIOS), plain flash offsets for `new_psp_directory`
+(`0xa1400`), BHD (`0x20=0xa1500`) and a one-entry `2BHD` combo
+(`0x28=0xc6100`, donor `additional_info` verbatim), `bios0/bios1`
+erased as in a Matisse-only image — a 62-byte diff vs test 26, pspTool
+clean. Clip-flashed with erase, program and two independent read-backs
+(both byte-identical to the source,
+`83c15815692a67c0738b3a7d94ea1a7cb00a024bb09b48754217be03389755a2`) and
+powered the mule with the Ryzen 5 3600 still installed. No boot: the
+same signature as tests 20–26.
+
+The EFS address-mode variable is therefore eliminated: making the EFS
+donor-shaped (second-gen/REL-BIOS with plain offsets) changed nothing.
+Either the Matisse PSP ROM reads our family-17h directories fine in
+first-gen/physical mode too, or it fails before any of that matters for
+a reason we have not yet isolated. With all three transplant candidates
+exhausted, the next activity is the operator's power-behaviour bisect
+(`docs/power-delivery.md`): re-flash the test-19 image
+(`8m-s2nobra-mem-ice-nospi`, `52d0491b…`, historically normal power
+behaviour with the 3600) without draining first, to separate
+image-correlated power symptoms from latched mule state.
