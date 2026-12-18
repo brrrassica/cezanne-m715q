@@ -217,12 +217,59 @@ power symptoms. Step (c) — full drain + CMOS coin-cell pull — result:
      4 s override) stay dead on every no-POST 3600 session and work
      again as soon as the A6 runs its SMU firmware.
 
-  Next: the A6 clean-boot session (`52d0491b…` + A6-8570E should boot
-  to OS as in test 18) — watch whether the 4 s hold works with the A6
-  and whether a clean OS shutdown stops the auto-power — plus a
-  multimeter/connector check of the power button circuit in parallel.
-  Until power control is restored: the only way off is pulling AC, and
-  the clip must never be attached with AC connected.
+### A-B CPU result (2026-12-18): behaviour follows the socket content in real time
+
+Same flash (`52d0491b…`, double read-back verified), CPU swapped only:
+
+- A6-8570E installed: no self-power; normal power behaviour.
+- Ryzen 5 3600 installed: self-power at AC apply + dead 4 s hold,
+  immediately.
+
+No stored state can flip with the CPU in real time — EC NVRAM, VBAT
+domains and volatile wedges are all dead as explanations (the stuck
+PWRBTN line was already ruled out by multimeter, and a continuously
+stuck line would trip the force-off timer anyway). What remains is
+PMC-side behaviour of the installed die:
+
+- The A6's Bristol Ridge PMC loads its matching (Bristol-era) SMU
+  firmware from the image's stock Gen1 PSP directory, initialises and
+  holds proper S5 at AC apply; button paths work.
+- The 3600's Matisse PMC has no matching firmware in any image flashed
+  so far (Bristol-era PSP content in tests 19–24). An un-initialised
+  Matisse PMC does not manage the SLP handshake; the sequencing powers
+  the rails at AC apply and no firmware consumes PWRBTN events (short
+  press or 4 s override).
+
+This is not socket damage or pin incompatibility — AM4 keeps these
+functions pin-compatible; it is the power-side signature of a die
+whose power-management firmware never loaded.
+
+### Canary (with a caveat)
+
+Self-power with the 3600 ≈ "no PMC firmware ran this session" is a
+useful indicator for stock-content images, but confounded for
+donor-content images: donor SMU firmware configured for the AB350M
+(whose default AC-restore policy may be power-on) could initialise the
+PMC and still self-power. Record the behaviour for every session, but
+treat it as diagnostic mainly in combination with other evidence.
+
+### Pivotal next test: the 3600 in the donor board
+
+A Ryzen chip's PSB (platform secure boot) fuses live in the chip
+itself. A boxed retail 3600 ships unfused and will run any vendor's
+signed PSP bootloader; an OEM/tray pull fused by its original OEM
+rejects all non-OEM-signed PSP content. A fused chip would reproduce
+exactly the unchanged no-POST signature of tests 25–27 despite
+donor-proven, psptool-clean directories — and would explain why EFS
+shaping (test 27) changed nothing.
+
+Decisive, zero-build test: put the Ryzen 5 3600 into the AB350M-HDV
+donor board with its stock 10.50 BIOS. If it POSTs, the fused-chip
+theory is dead and the campaign points at downstream blockers (donor
+APCB board mismatch is the next); if it does not POST while the
+board's own chip does, the chip is almost certainly PSB-fused — which
+would mean only that OEM's signed PSP content can ever run on it, and
+the transplant campaign needs a pivot.
 
 ### Safety for flash sessions
 

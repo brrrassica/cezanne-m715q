@@ -195,15 +195,23 @@ In order:
    show auto-power + dead 4 s hold — with an image whose historical
    3600 baseline was normal, so the killer is **latched mule state**
    (EC/PMC), not the images; tests 20–27 no-POST conclusions unaffected.
-   Full drain + CMOS coin-cell pull did **not** clear it either — all
-   volatile models are dead; survivors are EC NVRAM/flash policy,
-   stuck button hardware, or PMC-side behaviour with the 3600 (no SMU
-   firmware). Next: A6 clean-boot session (`52d0491b…` + A6, should
-   boot to OS as test 18) — watch the 4 s hold with the A6 and whether
-   a clean shutdown stops the auto-power — plus a multimeter/connector
-   check of the power button circuit. Until power control is restored,
-   the only way off is pulling AC, and the clip must never be attached
-   with AC connected (see `power-delivery.md`).
+   **A-B CPU test (2026-12-18, same verified `52d0491b…` flash, CPU
+   swapped only): A6-8570E → no self-power, normal button behaviour;
+   3600 → self-power + dead 4 s hold immediately.** Behaviour follows
+   the socket content in real time, so all stored-state theories
+   (EC NVRAM, VBAT, wedges) and the stuck-PWRBTN theory (multimeter
+   clean; a stuck line would trip the force-off timer anyway) are dead.
+   The model is PMC-side: the Bristol Ridge PMC matches the image's
+   BR-era PSP firmware and initialises; the Matisse PMC has no matching
+   firmware in any image so far, never manages the SLP handshake, and
+   its uninitialized defaults read as power-on. Socket/pinout is not
+   implicated (AM4 keeps these pin-compatible; the donor AB350M boots
+   both Bristol Ridge and the 3600 on the same board via firmware).
+   Next: put the 3600 into the AB350M-HDV donor with its stock 10.50
+   BIOS — POST rules the PSB-fused-chip theory out (points at donor
+   APCB/board mismatch next); no POST while the board's own chip works
+   all but confirms an OEM-fused chip, which would mean only that OEM's
+   signed PSP content can ever run on it.
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.
