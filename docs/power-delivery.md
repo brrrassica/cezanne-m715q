@@ -197,9 +197,32 @@ The image-correlated model (B) is therefore dead. The
 auto-power-on + dead-button state is **latched mule state** (EC/PMC),
 independent of which image is flashed. The no-POST conclusions of
 tests 20–27 are unaffected — they rest on video/NumLock, not on the
-power symptoms. Step (c) — full drain + CMOS coin-cell pull — in
-progress; the session protocol after the drain is unchanged (AC apply →
-auto-power? → short press → 4 s hold → pull AC → re-apply).
+power symptoms. Step (c) — full drain + CMOS coin-cell pull — result:
+
+- (c) **The behaviour persists**: auto-power at AC apply and the dead
+  4 s hold survive a full power drain and battery removal. All
+  volatile-state models are dead (the EC also loses all power at AC
+  unplug, so no EC-RAM wedge could have survived earlier sessions
+  either). Surviving explanations:
+
+  1. **EC NVRAM/flash policy** written around the first dead-on AC
+     pull (end of test 19 / sessions 20+). Predicts a clean A6 boot +
+     OS shutdown rewrites the policy to stock and the auto-power stops.
+  2. **Stuck PWRBTN line / button hardware** (damaged around the CPU
+     swap + thermal-paste session). Predicts a multimeter shows the
+     button pads shorted to ground unpressed, or disconnecting the
+     front-panel connector stops the auto-power.
+  3. **PMC-side behaviour with the 3600** (no SMU firmware loads on
+     any of our images). Predicts the button paths (short press and
+     4 s override) stay dead on every no-POST 3600 session and work
+     again as soon as the A6 runs its SMU firmware.
+
+  Next: the A6 clean-boot session (`52d0491b…` + A6-8570E should boot
+  to OS as in test 18) — watch whether the 4 s hold works with the A6
+  and whether a clean OS shutdown stops the auto-power — plus a
+  multimeter/connector check of the power button circuit in parallel.
+  Until power control is restored: the only way off is pulling AC, and
+  the clip must never be attached with AC connected.
 
 ### Safety for flash sessions
 

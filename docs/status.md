@@ -195,13 +195,15 @@ In order:
    show auto-power + dead 4 s hold — with an image whose historical
    3600 baseline was normal, so the killer is **latched mule state**
    (EC/PMC), not the images; tests 20–27 no-POST conclusions unaffected.
-   Full drain + CMOS coin-cell pull in progress (step c). If the drain
-   clears it, adopt the drain ritual between sessions and watch whether
-   the state re-forms after the next dead-on AC pull; if it survives,
-   do an A6 clean-boot session (also validates the mule) before
-   resuming the transplant campaign. Safety: never attach the CH341A
-   clip with AC connected; drain before every flash (see
-   `power-delivery.md`).
+   Full drain + CMOS coin-cell pull did **not** clear it either — all
+   volatile models are dead; survivors are EC NVRAM/flash policy,
+   stuck button hardware, or PMC-side behaviour with the 3600 (no SMU
+   firmware). Next: A6 clean-boot session (`52d0491b…` + A6, should
+   boot to OS as test 18) — watch the 4 s hold with the A6 and whether
+   a clean shutdown stops the auto-power — plus a multimeter/connector
+   check of the power button circuit. Until power control is restored,
+   the only way off is pulling AC, and the clip must never be attached
+   with AC connected (see `power-delivery.md`).
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.
