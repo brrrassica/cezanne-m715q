@@ -1,6 +1,6 @@
 # Project status
 
-Snapshot: 2026-12-17. This file is the single place that answers "where are
+Snapshot: 2026-12-18. This file is the single place that answers "where are
 we?" Update it whenever a workstream changes state.
 
 **One-line status:** the Ryzen 5 3600 does **not** POST on test 18
@@ -9,13 +9,18 @@ we?" Update it whenever a workstream changes state.
 (`8m-mts-v9-mcu`, `f5d78216…`, same closure plus microcode-injected V1
 `AmdProcessorInitPeim`), test 22 (`8m-s2nobra-mem-ice-mts`, `db61e735…`,
 proven test-18 base plus Matisse microcode only), test 23
-(`8m-mts-v9-nopsp`, `e184570f…`, full closure minus AB350M PSP PEIMs)
-nor test 24 (`8m-mts-v9-min`, `ab90bd01…`, Matisse-focused closure);
-all show unresponsive keyboard and nominal-speed fan, and the board
-auto-powers on. All lower-risk PEI-only candidates are now exhausted;
-the remaining path is the higher-risk family-17h PSP/ABL boot-stack
-transplant, which is not built. All candidates include ICE Full Speed
-defaults with repaired `LastCheckSum`.
+(`8m-mts-v9-nopsp`, `e184570f…`, full closure minus AB350M PSP PEIMs),
+test 24 (`8m-mts-v9-min`, `ab90bd01…`, Matisse-focused closure) nor
+test 25 (`8m-mts-v9-min-psp`, `d1f15ec9…`, first family-17h PSP/ABL/BHD
+transplant); all show unresponsive keyboard and nominal-speed fan, and
+the board auto-powers on. All lower-risk PEI-only candidates are
+exhausted; the family-17h PSP/ABL/BHD transplant is now built
+(`tools/psp-transplant.py`, three candidates in `roms/` and
+`SHA256SUMS`) and under test — test 25 did not change the boot
+signature, and the leading suspect is the EFS address mode (our
+first-gen/physical MMIO pointers vs the donor's second-gen/REL-BIOS
+plain offsets). All candidates include ICE Full Speed defaults with
+repaired `LastCheckSum`.
 
 Earlier milestones: test 14 proved inserted PEI files are structurally
 accepted (`s2dinert` boots); test 15 found the two Bristol Ridge V9 modules
@@ -84,6 +89,9 @@ the compressed FVMAIN_COMPACT may change (tests 9–11); the 16 MiB
 | `8m-mts-v9-nopsp` | full Matisse AB350M closure minus its PSP PEIMs, `977f787b` aliased to pass-1 PPI | 44 donor modules; keeps Gen 1 `iTpmPei`/PSP untouched; Matisse modules depex-satisfied; pad ~613 KB; clip-flashed with 3600, **no POST** (test 23 — keyboard dead, fan nominal); `e184570f…` |
 | `8m-mts-v9` | full Matisse AB350M V9 PEI closure incl. all five family SoC modules, AB350M PSP PEIMs, FCH wrappers, `MemDetect` | 47 donor modules (`manifests/ab350m-matisse.txt`); V1 `AmdProcessorInitPeim`/`AmdInitPostPeim` removed; all Matisse modules depex-satisfied; only pre-existing `FchMultiFchPei` (`c076ec1b`) and V1/recovery modules blocked; pad ~558 KB; clip-flashed with 3600, **no POST** (test 20 — keyboard dead, fan nominal); `c71f67ff…` |
 | `8m-mts-v9-mcu` | `8m-mts-v9` + V1 `AmdProcessorInitPeim` retained and injected with Matisse microcode | 47 donor modules plus kept V1 CPU-init file (count 2→3, new table in pad); files 121; pad ~154 KB; clip-flashed with 3600, **no POST** (test 21 — keyboard dead, fan nominal); `f5d78216…` |
+| `8m-mts-v9-min-psp` | `8m-mts-v9-min` + donor family-17h boot stack via `tools/psp-transplant.py`: relocated AB350M Zen1/Zen2 `$PSP` dir 4 (BL 0.8.0.97, ABL0–7 21.9.27.1) in a main-FV pad file, one-entry `2PSP` combo (Matisse `0xbc0a0100`), relocated Matisse `$BHD` (APCB, PMU firmware, Matisse microcode, APOB_NV entry dropped) in the unused legacy-PSP gap `0xa1340–0xf3000`, PEI FV wrapped as the compressed BHD BIOS reset image, EFS `0x14`/`0x18/0x1c/0x20/0x28` filled as 8 MiB MMIO physical pointers, legacy A6 `$PSP` path untouched | pspTool parses legacy `$PSP`, new `$PSP` (Zen 2 `0xbc0a0100`) and `$BHD` with clean checksums; flash verified with double read-back; clip-flashed with 3600, **no POST** (test 25 — same signature as tests 20–24); `d1f15ec9…` |
+| `8m-mts-v9-psp` | full `8m-mts-v9` closure + the same family-17h PSP/ABL/BHD transplant | pspTool clean; flashing for test 26 (double read-back pending); `3516930f…` |
+| `8m-v0-psp` | stock `8m-v0` + the same transplant (A6 legacy path left intact as a control) | pspTool clean; queued behind `8m-mts-v9-psp`; `1ba687db…` |
 
 Hashes are in `roms/SHA256SUMS`; per-image details and lessons are in
 `docs/transplant-log.md`.
@@ -161,18 +169,18 @@ In order:
    `01f34d25`; built `8m-v1net-s2nobra-mem-nospi` (`7679a958…`),
    OS-flashed, **BOOTS TO OS** on the A6-8570E with internal access
    unlocked.
-5. **CURRENT:** 3600 attempts on `52d0491b…`, `8m-mts-v9`
-   (`c71f67ff…`), `8m-mts-v9-mcu` (`f5d78216…`), the microcode-only
-   `8m-s2nobra-mem-ice-mts` (`db61e735…`), `8m-mts-v9-nopsp`
-   (`e184570f…`) and `8m-mts-v9-min` (`ab90bd01…`) all gave no POST
-   (tests 19–24). All lower-risk PEI-only candidates are exhausted.
-   Static analysis indicates the real Matisse boot blocker is the
-   absence of the family-17h PSP/ABL boot stack (no ABL/APCB/BHD in the
-   Gen 1 image); the remaining path is the complex, higher-risk PSP/ABL
-   transplant, which is not built and requires explicit go-ahead before
-   starting. Do not pursue Cezanne/5600G until a Matisse image boots.
-   cTDP 45 W stays deferred until a V9 CBS DXE transplant or SMU path is
-   validated.
+5. **CURRENT:** 3600 attempts on `52d0491b…`, the five PEI-only
+   `8m-mts-*` variants (tests 19–24) and the first PSP/ABL transplant
+   image `8m-mts-v9-min-psp` (`d1f15ec9…`, test 25) all gave no POST.
+   The family-17h PSP/ABL/BHD transplant is built and committed; the
+   remaining prebuilt candidates are under test next (`8m-mts-v9-psp`,
+   test 26; `8m-v0-psp` control queued). If those also fail with the
+   same signature, the next variable is the EFS address mode: build a
+   donor-mimicking second-gen/REL-BIOS variant (EFS generation/multi-gen
+   words set and plain flash-offset pointers, as the AB350M image uses)
+   while keeping the legacy A6 `$PSP` path intact. Do not pursue
+   Cezanne/5600G until a Matisse image boots. cTDP 45 W stays deferred
+   until a V9 CBS DXE transplant or SMU path is validated.
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.
@@ -243,10 +251,13 @@ memory init can be made dispatchable (prerequisite for a 3600); that the
 donor graphics
 modules fix headless POST; that APCB from the donor trains memory on the
 M715q; that cTDP will accept a 35 W setting; that a firmware power cap is
-enforceable without signed SMU changes. Tests 19–24 also showed that
+enforceable without signed SMU changes. Tests 19–25 also showed that
 neither the test-18 base, the full AB350M Matisse V9 PEI closure, that
 closure plus a Matisse-microcode V1 `AmdProcessorInitPeim`, Matisse
 microcode alone on the test-18 base, that closure without the AB350M
-PSP PEIMs, nor the reduced Matisse-focused closure POSTs with the 3600;
-static evidence points to the missing family-17h PSP/ABL boot stack as
-the fundamental blocker. These are exactly what the mule is for.
+PSP PEIMs, nor the reduced Matisse-focused closure POSTs with the 3600,
+and the first family-17h PSP/ABL/BHD transplant image
+(`8m-mts-v9-min-psp`, EFS pointers written as physical MMIO in a
+first-gen-mode EFS) did not change the no-POST signature either;
+whether the EFS must be second-gen/REL-BIOS like the donor is the
+current hypothesis. These are exactly what the mule is for.

@@ -957,3 +957,32 @@ All lower-risk PEI-only candidates are now exhausted. Static analysis
 points to the missing family-17h PSP/ABL boot stack (ABL/APCB/BHD etc.)
 as the fundamental blocker; the remaining path is the complex,
 higher-risk PSP/ABL transplant, not yet built.
+
+## Test 25 — Ryzen 5 3600 on `8m-mts-v9-min-psp` (`d1f15ec9…`): still no POST (2026-12-18)
+
+First image carrying the donor family-17h boot stack. Clip-flashed with
+erase, program and two independent read-backs (`flashrom -p ch341a_spi
+-E`, then `-n -w`, then two `-r`; both read-backs were byte-identical to
+the source,
+`d1f15ec905745517a3e0af1f6648c08efa5429c0d251bddcaa553207de112408`) and
+powered the mule with the Ryzen 5 3600 still installed. No boot: exactly
+the same signature as tests 20–24 — NumLock/keyboard unresponsive, fan at
+nominal speed, no video/OS. The image contains the relocated AB350M
+Zen1/Zen2 `$PSP` dir 4 (BL 0.8.0.97, ABL0–7 21.9.27.1), a one-entry
+`2PSP` combo for Matisse (`0xbc0a0100`), the relocated Matisse `$BHD`
+(APCB, PMU firmware, Matisse microcode, APOB_NV entry dropped, our PEI FV
+as the compressed BIOS reset image), and EFS `new_psp_directory` (`0x14`)
+plus the BIOS-directory fields (`0x18/0x1c/0x20/0x28`) filled as 8 MiB
+MMIO physical pointers. None of that changed the boot behaviour.
+
+Leading suspect: the EFS is still in first-gen/physical address mode
+(stock gen/multi-gen words untouched at `0x24`), and the pointers were
+written as physical MMIO addresses, while the donor image runs its
+family-17h stack in second-gen/REL-BIOS mode with plain flash offsets.
+If the Matisse PSP ROM only honours `0x14` (and the BIOS-directory
+fields) once the EFS generation marks second-gen, the transplant data
+would be skipped entirely — matching the unchanged signature. Next
+candidates: `8m-mts-v9-psp` (`3516930f…`, same stack, full V9 PEI
+closure in the reset image), then a donor-mimicking EFS-mode variant
+with REL-BIOS offsets and the second-gen words set, keeping the legacy
+A6 `$PSP` path intact.
