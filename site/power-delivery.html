@@ -301,7 +301,7 @@
 <td>20–24</td>
 <td>3600 + PEI-only Matisse variants</td>
 <td>no POST</td>
-<td>auto-power-on <strong>first appears here</strong> (test-20 session) and repeats every session; button unresponsive</td>
+<td>auto-power-on <strong>first appears here</strong> (test-20 session) and repeats every session; button unresponsive incl. the 4 s hold</td>
 </tr>
 <tr>
 <td>25–26</td>
@@ -321,7 +321,7 @@
 <p>Background (still true): on family-17h SoCs the PMC (SMU domain) firmware is loaded by the PSP from the SPI PSP directory before the x86 cores are released, and managing the SLP_S3#/SLP_S4#/SLP_S5# handshake is its job. Two consequences:</p>
 <ul>
 <li>A short power-button press is a firmware-mediated event (PWRBTN# → PMC → a suspend request that the OS/firmware stack consumes). On a machine whose firmware never runs, a short press doing nothing is <em>expected</em>, not anomalous.</li>
-<li>The 4-second hold is the hardware override path and does not need running firmware. If even that does not cut power, something at the EC/rail level is wrong.</li>
+<li>The 4-second hold is the hardware override path and does not need running firmware. Operator result (2026-12-18): <strong>the 4 s hold does not cut power</strong>, and has not since the behaviour first appeared — the override path is not executing. A healthy EC restoring last state would still force off; that model is dead (see below).</li>
 </ul>
 <p>The nominal-speed fan fits the dead-firmware picture: fan PWM is firmware-driven (test 18's Full Speed change is visible exactly because firmware runs); at the EC default the fan sits at a fixed nominal duty.</p>
 <h3 id="the-test-1920-contrast-is-the-key-datum">The test-19/20 contrast is the key datum</h3>
@@ -330,14 +330,19 @@
 <li>Auto-power-on first appeared in the test-20 session — the first image carrying Ryzen (Matisse V9) PEI code — and has repeated in every session since.</li>
 </ul>
 <p>Two mechanisms fit:</p>
-<p><strong>A. EC last-state latch (procedure artifact — the simpler model).</strong> The Lenovo EC implements "After Power Loss = Last State". Test 19's session began right after test 18's clean OS shutdown (last state off → stays off at AC apply). Every session since test 19 has ended with the only way available to stop a no-POST machine: pulling AC while it is stuck on — which re-latches "on" for the next AC apply. Under this model auto-power is a side effect of the test procedure, not a boot-depth signal, and it persists with any image until a clean shutdown happens.</p>
+<p><strong>A. EC/PMC wedge (state latched since the first dead-on AC pull — the simpler model).</strong> Test 19's session ended the way no earlier session had: AC pulled while the machine was stuck powered-on with a dead host. If that wedged the EC's power state machine (or latched a recovery state in its NVRAM), every later session would show exactly this: rails on at AC apply, every button path dead including the 4 s override, fan at default — regardless of which image is flashed. Under this model the power symptoms carry no boot-depth information; they are mule state.</p>
+<p>(Exonerated lead: our own test-18 settings change. <code>Setup[44]=2</code> is the ICE byte at offset <code>0x2C</code>, not an After-Power-Loss policy, and the operator never enabled auto-power-on.)</p>
 <p><strong>B. Reprogrammed power policy (image-correlated).</strong> For PEI x86 code to run at all, the stock Gen1 PSP/ABL chain would have to run on the Matisse die far enough to release the cores. If it does — even partially — the V9 closure's FCH/EC PEI modules could reprogram the PM power-loss policy before AGESA crashes. Under this model auto-power is real evidence that family-17h code partially executes on the mule, which would move the failure point much deeper than assumed.</p>
-<h3 id="discriminating-a-from-b-zero-flash-one-session">Discriminating A from B (zero-flash, one session)</h3>
+<h3 id="discriminating-a-from-b-zero-flash-start-of-the-test-27-session">Discriminating A from B (zero-flash, start of the test-27 session)</h3>
 <ol type="1">
-<li>While stuck-on: <strong>hold the button ≥ 4 s</strong>. If power cuts, the EC override works and the short-press deadness is normal dead-firmware behaviour.</li>
-<li>Re-apply AC. If the board <strong>stays off</strong> → consistent with A (the force-off set last state to off). If it <strong>auto-powers again</strong> → policy-level "always on", pointing to B.</li>
-<li>CMOS/standby drain between sessions is good hygiene either way.</li>
+<li><strong>Full power drain first</strong> (board currently on): AC unplugged, CMOS coin cell out, hold the power button ~60 s, wait a few minutes, battery back in. Then apply AC with the current image:
+<ul>
+<li><strong>Stays off; button powers it on; 4 s hold cuts power</strong> → the state was volatile (A). Run the drain ritual between sessions from now on; power symptoms stop being a confounder.</li>
+<li><strong>Auto-powers again; 4 s hold still dead</strong> → the state survives a full drain: policy in EC NVRAM or VBAT-backed PM registers (A strong variant), or the PMC is driven there by the image/CPU pair (B). Follow up with the A6 control: boot the A6 to OS, shut down cleanly, reinstall the 3600, then watch whether the behaviour returns only with dead-on sessions — policy being rewritten by the failing path would mean code executes deeper than assumed.</li>
+</ul></li>
 </ol>
+<h3 id="safety-for-flash-sessions">Safety for flash sessions</h3>
+<p>The board now powers itself on at AC apply. Never attach the CH341A clip with AC connected, and drain before every flash so the board cannot self-power with the programmer attached.</p>
 <h3 id="what-to-record-for-test-27">What to record for test 27</h3>
 <p>Video/POST and NumLock remain primary. Power observations, in order: auto-power at AC apply, short-press effect, 4 s hold result, and whether auto-power returns on the next AC apply. Under A the auto-power presence/absence says nothing about the image quality; the 4 s-hold outcome and any video are the signals that matter.</p>
 <h2 id="related">Related</h2>
@@ -368,7 +373,8 @@
 <li class="lvl3"><a href="#timeline">Timeline</a></li>
 <li class="lvl3"><a href="#the-two-symptoms-individually">The two symptoms individually</a></li>
 <li class="lvl3"><a href="#the-test-1920-contrast-is-the-key-datum">The test-19/20 contrast is the key datum</a></li>
-<li class="lvl3"><a href="#discriminating-a-from-b-zero-flash-one-session">Discriminating A from B (zero-flash, one session)</a></li>
+<li class="lvl3"><a href="#discriminating-a-from-b-zero-flash-start-of-the-test-27-session">Discriminating A from B (zero-flash, start of the test-27 session)</a></li>
+<li class="lvl3"><a href="#safety-for-flash-sessions">Safety for flash sessions</a></li>
 <li class="lvl3"><a href="#what-to-record-for-test-27">What to record for test 27</a></li>
 <li class="lvl2"><a href="#related">Related</a></li>
 </ul></nav>

@@ -187,8 +187,21 @@ In order:
    REL-BIOS variant: if the Bristol Ridge PSP ROM also honours `0x24`,
    the legacy A6 path (`0x10`, physical) could regress — acceptable on
    the mule, and the A6 control variant keeps a fallback. Do not pursue
-   Cezanne/5600G until a Matisse image boots. cTDP 45 W stays deferred
-   until a V9 CBS DXE transplant or SMU path is validated.
+   Cezanne/5600G
+   until a Matisse image boots. cTDP 45 W stays deferred until a V9 CBS
+   DXE transplant or SMU path is validated.
+6. **Power-behaviour bisect** (operator plan, 2026-12-18): auto-power
+   at AC apply + dead button (including the 4 s hold) appeared with the
+   test-20 session and survives AC cycles. Ladder: (a) one free
+   session with `8m-mts-v9-psp2` (already on flash, not yet powered);
+   (b) re-flash the test-19 image `8m-s2nobra-mem-ice-nospi`
+   (`52d0491b…`) **without** draining first — normal behaviour would
+   make the killer image-correlated (V9 closure delta), dead behaviour
+   implicates latched mule state; (c) full drain + CMOS pull and
+   re-observe; (d) if still murky, re-run `8m-mts-v9` (`c71f67ff…`)
+   and bisect inside the V9 closure (FCH/EC PEI modules are the first
+   build variant). Safety: never attach the CH341A clip with AC
+   connected; drain before every flash (see `power-delivery.md`).
 5. Swap the 8 MiB SPI part for the 16 MiB 1.8 V `W25Q128FW`
    (`docs/firmware-map-gen1.md` §Fitting a 16 MiB SPI flash): program it in
    a socket, then test the existing 8 MiB image in the top half first.

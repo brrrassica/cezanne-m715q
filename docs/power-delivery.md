@@ -125,7 +125,7 @@ nominal (fixed EC default) speed in all no-POST sessions.
 | --- | --- | --- | --- |
 | 15–18 | A6-8570E + V1 images | boots to OS | normal button and power-loss behaviour |
 | 19 | 3600 + proven test-18 image | no POST | **no auto-power** (operator-confirmed 2026-12-18) |
-| 20–24 | 3600 + PEI-only Matisse variants | no POST | auto-power-on **first appears here** (test-20 session) and repeats every session; button unresponsive |
+| 20–24 | 3600 + PEI-only Matisse variants | no POST | auto-power-on **first appears here** (test-20 session) and repeats every session; button unresponsive incl. the 4 s hold |
 | 25–26 | 3600, incl. PSP/ABL transplants | no POST | same |
 | 27 | 3600 + `8m-mts-v9-psp2` | flash verified, awaiting boot evidence | — |
 
@@ -141,8 +141,10 @@ is its job. Two consequences:
   machine whose firmware never runs, a short press doing nothing is
   *expected*, not anomalous.
 - The 4-second hold is the hardware override path and does not need
-  running firmware. If even that does not cut power, something at the
-  EC/rail level is wrong.
+  running firmware. Operator result (2026-12-18): **the 4 s hold does
+  not cut power**, and has not since the behaviour first appeared —
+  the override path is not executing. A healthy EC restoring last
+  state would still force off; that model is dead (see below).
 
 The nominal-speed fan fits the dead-firmware picture: fan PWM is
 firmware-driven (test 18's Full Speed change is visible exactly because
@@ -157,15 +159,19 @@ firmware runs); at the EC default the fan sits at a fixed nominal duty.
 
 Two mechanisms fit:
 
-**A. EC last-state latch (procedure artifact — the simpler model).**
-The Lenovo EC implements "After Power Loss = Last State". Test 19's
-session began right after test 18's clean OS shutdown (last state off →
-stays off at AC apply). Every session since test 19 has ended with the
-only way available to stop a no-POST machine: pulling AC while it is
-stuck on — which re-latches "on" for the next AC apply. Under this
-model auto-power is a side effect of the test procedure, not a
-boot-depth signal, and it persists with any image until a clean
-shutdown happens.
+**A. EC/PMC wedge (state latched since the first dead-on AC pull —
+the simpler model).** Test 19's session ended the way no earlier
+session had: AC pulled while the machine was stuck powered-on with a
+dead host. If that wedged the EC's power state machine (or latched a
+recovery state in its NVRAM), every later session would show exactly
+this: rails on at AC apply, every button path dead including the 4 s
+override, fan at default — regardless of which image is flashed. Under
+this model the power symptoms carry no boot-depth information; they
+are mule state.
+
+(Exonerated lead: our own test-18 settings change. `Setup[44]=2` is
+the ICE byte at offset `0x2C`, not an After-Power-Loss policy, and the
+operator never enabled auto-power-on.)
 
 **B. Reprogrammed power policy (image-correlated).** For PEI x86 code
 to run at all, the stock Gen1 PSP/ABL chain would have to run on the
@@ -175,15 +181,27 @@ power-loss policy before AGESA crashes. Under this model auto-power is
 real evidence that family-17h code partially executes on the mule,
 which would move the failure point much deeper than assumed.
 
-### Discriminating A from B (zero-flash, one session)
+### Discriminating A from B (zero-flash, start of the test-27 session)
 
-1. While stuck-on: **hold the button ≥ 4 s**. If power cuts, the EC
-   override works and the short-press deadness is normal dead-firmware
-   behaviour.
-2. Re-apply AC. If the board **stays off** → consistent with A (the
-   force-off set last state to off). If it **auto-powers again** →
-   policy-level "always on", pointing to B.
-3. CMOS/standby drain between sessions is good hygiene either way.
+1. **Full power drain first** (board currently on): AC unplugged,
+   CMOS coin cell out, hold the power button ~60 s, wait a few
+   minutes, battery back in. Then apply AC with the current image:
+   - **Stays off; button powers it on; 4 s hold cuts power** → the
+     state was volatile (A). Run the drain ritual between sessions
+     from now on; power symptoms stop being a confounder.
+   - **Auto-powers again; 4 s hold still dead** → the state survives a
+     full drain: policy in EC NVRAM or VBAT-backed PM registers (A
+     strong variant), or the PMC is driven there by the image/CPU pair
+     (B). Follow up with the A6 control: boot the A6 to OS, shut down
+     cleanly, reinstall the 3600, then watch whether the behaviour
+     returns only with dead-on sessions — policy being rewritten by
+     the failing path would mean code executes deeper than assumed.
+
+### Safety for flash sessions
+
+The board now powers itself on at AC apply. Never attach the CH341A
+clip with AC connected, and drain before every flash so the board
+cannot self-power with the programmer attached.
 
 ### What to record for test 27
 
