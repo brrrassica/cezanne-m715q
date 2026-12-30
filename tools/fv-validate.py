@@ -59,20 +59,28 @@ def validate(fv):
             break
         if off % 8:
             errs.append(f'file at {off:#x}: unaligned')
-        if sum(hdr) & 0xFF:
+        # Per PI spec / EDK2 GenFfs, State (0x17) and Checksum.File (0x11)
+        # are excluded from the header checksum (vendor images carry
+        # State=0xF8, File=0xAA; ffs-replace.recompute_checksums does the
+        # same).
+        chk = bytearray(hdr)
+        chk[0x17] = 0
+        chk[0x11] = 0
+        if sum(chk) & 0xFF:
             errs.append(f'file at {off:#x}: header checksum invalid')
-        # section walk
-        p = off + 24
-        end = off + size
-        while p + 4 <= end:
-            ssz = u24(fv, p)
-            if ssz < 4 or p + ssz > end:
-                errs.append(f'file at {off:#x}: bad section size {ssz:#x} at {p:#x}')
-                break
-            if p % 4:
-                errs.append(f'section at {p:#x}: unaligned')
-            p += ssz
-            p = (p + 3) & ~3
+        # section walk: pad files (type 0xF0) have no sections
+        if hdr[0x12] != 0xF0:
+            p = off + 24
+            end = off + size
+            while p + 4 <= end:
+                ssz = u24(fv, p)
+                if ssz < 4 or p + ssz > end:
+                    errs.append(f'file at {off:#x}: bad section size {ssz:#x} at {p:#x}')
+                    break
+                if p % 4:
+                    errs.append(f'section at {p:#x}: unaligned')
+                p += ssz
+                p = (p + 3) & ~3
         n += 1
         off = (off + size + 7) & ~7
     return errs, n
