@@ -13,12 +13,40 @@ import struct
 import sys
 
 
+def _fv_ok(rom: bytes, base: int) -> bool:
+    """Structural sanity for a candidate FV header (same checks as fv-validate.py).
+
+    Filters incidental b"_FVH" matches inside module data: sane header
+    length, 16-bit header checksum zero, block map sum == FvLength, and
+    the volume must fit inside the ROM.
+    """
+    if base + 0x38 > len(rom):
+        return False
+    (hl,) = struct.unpack_from("<H", rom, base + 0x30)
+    if hl < 0x38 or hl % 8 or hl > len(rom) - base:
+        return False
+    if sum(struct.unpack_from("<H", rom, base + i)[0] for i in range(0, hl, 2)) & 0xFFFF:
+        return False
+    (fv_len,) = struct.unpack_from("<Q", rom, base + 32)
+    if base + fv_len > len(rom):
+        return False
+    bs = 0
+    p = base + 0x38
+    while p + 8 <= base + hl:
+        nb, ln = struct.unpack_from("<II", rom, p)
+        if nb == 0 and ln == 0:
+            break
+        bs += nb * ln
+        p += 8
+    return bs == fv_len
+
+
 def find_fvs(rom: bytes):
     fvs = []
     pos = rom.find(b"_FVH")
     while pos != -1:
         base = pos - 40  # signature sits at offset 40 of EFI_FIRMWARE_VOLUME_HEADER
-        if base >= 0:
+        if base >= 0 and _fv_ok(rom, base):
             fs_guid = rom[base + 16 : base + 32]  # after ZeroVector
             (fv_len,) = struct.unpack_from("<Q", rom, base + 32)
             fvs.append((base, base + fv_len, fs_guid))
