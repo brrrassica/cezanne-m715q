@@ -57,7 +57,13 @@ def build_ffs(efi, guid=DRIVER_GUID, name='SmuPowerCap', depex_mode='smu'):
     hdr[0x17] = 0xF8          # EFI_FILE_DATA_VALID
     hdr[0x10] = 0
     hdr[0x11] = 0xAA
+    # PI spec: State and Checksum.File are excluded from the header checksum
+    # (same convention as ffs-replace.recompute_checksums and vendor images).
+    hdr[0x17] = 0
+    hdr[0x11] = 0
     hdr[0x10] = (-sum(hdr)) & 0xFF
+    hdr[0x17] = 0xF8
+    hdr[0x11] = 0xAA
     return bytes(hdr) + secs
 
 
@@ -117,6 +123,13 @@ def main():
     # sees a contiguous run of valid FFS files (it stops on raw 0xFF).
     ffs = build_ffs(efi, guid=guid, name=opts['name'], depex_mode=opts['depex'])
     need = (len(ffs) + 7) & ~7
+    # Pad the driver file itself to the 8-byte boundary so the trailing pad
+    # file's header lands at ins + 24 + need (8-aligned, as the PI FV walk
+    # starts the next file at (prev + size + 7) & ~7) and the full psz region
+    # is overwritten with no stale bytes left in the slot. The extra 0xFF
+    # bytes sit in the alignment gap after the declared file size, which
+    # parsers skip.
+    ffs += b'\xff' * (need - len(ffs))
 
     def pad_file(n):
         if n < 24:
@@ -202,7 +215,7 @@ def main():
     rom[file_off + new_total:tail_end] = b'\xff' * (tail_end - (file_off + new_total))
     open(out, 'wb').write(rom)
     print(f'injected driver {guid} at FV offset {ins:#x} '
-          f'({len(ffs):#x} bytes); LZMA section {base:#x} {size:#x} -> {new_sec_size:#x}')
+          f'({need:#x} bytes); LZMA section {base:#x} {size:#x} -> {new_sec_size:#x}')
     return 0
 
 

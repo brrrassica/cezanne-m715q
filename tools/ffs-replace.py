@@ -75,7 +75,12 @@ def iter_ffs(rom, fv_base):
 
 
 def replace_ffs(buf, guid, donor, fv_pin=None):
-    """Replace the FFS file `guid` in `buf`. Returns (new_buf, message) or None."""
+    """Replace the FFS file `guid` in `buf`.
+
+    Returns (new_buf, message) on success, (None, message) on a size-overflow
+    failure, or None if the GUID was not found. Callers must test the tuple
+    (e.g. `if res is not None:`) and then `res[0]`, not plain truthiness.
+    """
     for base, length in find_fvs(buf):
         if fv_pin is not None and base != fv_pin:
             continue
@@ -148,8 +153,10 @@ def replace_in_lzma(rom, guid, donor):
                 pos = rom.find(LZMA_GUID, pos + 1)
                 continue
             res = replace_ffs(bytearray(data), guid, donor)
-            if res:
+            if res is not None:
                 new_data, msg = res
+                if new_data is None:
+                    return None, msg
                 new_body = _lzma_compress(bytes(new_data), filt, len(body))
                 if new_body is None:
                     return None, "recompressed LZMA payload does not fit slot"
@@ -197,12 +204,21 @@ def main():
     donor = open(donor_path, 'rb').read()
 
     res = replace_ffs(rom, guid, donor, fv_pin)
-    if res:
+    if res is not None and res[0] is not None:
         out, msg = res
     else:
+        # Uncompressed pass failed with a message (size overflow) or didn't
+        # find the GUID; fall back to the LZMA copy but keep a failure
+        # message from the first pass if LZMA finds nothing either.
+        uncmp_msg = res[1] if res is not None else None
         out, msg = replace_in_lzma(rom, guid, donor)
+        if out is None and msg is None:
+            msg = uncmp_msg
     if out is None:
-        print(f"GUID {guid_s} not found in any FV ({msg or 'uncompressed or LZMA'})")
+        if msg:
+            print(msg)
+        else:
+            print(f"GUID {guid_s} not found in any FV (uncompressed or LZMA)")
         return 1
     open(rom_out, 'wb').write(out)
     print(msg)

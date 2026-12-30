@@ -87,7 +87,13 @@ def assemble_dir(mod, ftype=None):
     hdr[0x17] = 0xF8
     hdr[0x11] = 0xAA  # data checksum not used (attribute bit clear)
     hdr[0x10] = 0
+    # PI spec: State and Checksum.File are excluded from the header checksum
+    # (same convention as ffs-replace.recompute_checksums and vendor images).
+    hdr[0x17] = 0
+    hdr[0x11] = 0
     hdr[0x10] = (-sum(hdr)) & 0xFF
+    hdr[0x17] = 0xF8
+    hdr[0x11] = 0xAA
     return bytes(hdr) + body, guid, subtype, ftype
 
 
